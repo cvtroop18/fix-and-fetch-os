@@ -10,7 +10,7 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "fix-fetch-os"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+# No database_id: Wrangler auto-provisions D1 on first deploy.
 
 [vars]
 # Cloudflare Access (optional hardening): set all three, then
