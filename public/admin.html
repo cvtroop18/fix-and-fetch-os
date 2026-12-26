@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — Vincent's Fix &amp; Fetch</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">VF</div>
+    <div>
+      <div class="brand-name">Fix &amp; Fetch Admin</div>
+      <div class="brand-sub">Jobs · Invoices · Cashflow sync</div>
+    </div>
+  </div>
+  <button id="logout-btn" class="call-btn hidden" type="button">Sign out</button>
+</header>
+
+<main class="wrap admin-wrap">
+  <section id="login-screen" class="screen">
+    <h2>Admin sign-in</h2>
+    <form id="login-form">
+      <label>Password
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="login-error" class="error hidden" role="alert"></p>
+      <button class="primary-btn" type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="admin-screen" class="screen hidden">
+    <div id="sync-banner" class="banner hidden"></div>
+    <div class="filter-row" id="filter-row">
+      <button type="button" data-filter="active" class="choice selected">Active</button>
+      <button type="button" data-filter="new" class="choice">New</button>
+      <button type="button" data-filter="ready" class="choice">Ready</button>
+      <button type="button" data-filter="unpaid" class="choice">Unpaid</button>
+      <button type="button" data-filter="all" class="choice">All</button>
+    </div>
+    <button id="new-job-btn" class="primary-btn secondary" type="button">+ Add job manually</button>
+    <div id="job-list" class="job-list"></div>
+    <p id="empty-msg" class="lede hidden">No jobs here. New bookings will show up automatically.</p>
+  </section>
+
+  <section id="detail-screen" class="screen hidden">
+    <button id="detail-back" class="link-btn" type="button">← All jobs</button>
+    <div id="detail-body"></div>
+  </section>
+</main>
+
+<footer class="site-footer">Vincent's Fix &amp; Fetch admin <span class="version">v1.0.0</span></footer>
+<script type="module" src="/admin.js"></script>
+</body>
+</html>

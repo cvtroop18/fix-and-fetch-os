@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vincent's Fix &amp; Fetch — Won't Start? Diagnostic &amp; Booking</title>
+<meta name="description" content="Free small-engine diagnostic check and booking for Vincent's Fix & Fetch, Topeka, Kansas. Mowers, snow blowers, trimmers, generators.">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">VF</div>
+    <div>
+      <div class="brand-name">Vincent's Fix &amp; Fetch</div>
+      <div class="brand-sub">Small-engine repair · Topeka, Kansas</div>
+    </div>
+  </div>
+  <a class="call-btn" href="tel:+17854140242">Call Carter</a>
+</header>
+
+<main id="app" class="wrap">
+  <!-- Screen: equipment picker -->
+  <section id="screen-home" class="screen">
+    <h1>Won't start?</h1>
+    <p class="lede">Let's check the simple stuff first — it takes about two minutes. If it's more than that, you can book a repair right here.</p>
+    <h2 class="step-label">What needs fixing?</h2>
+    <div id="equipment-grid" class="equipment-grid"></div>
+    <button id="skip-to-book" class="link-btn" type="button">Skip the checks — just book a repair</button>
+    <div class="trust-row">
+      <span>Diagnostic $30</span><span>Labor $40/hr</span><span>Cash or check</span>
+    </div>
+  </section>
+
+  <!-- Screen: guided check -->
+  <section id="screen-check" class="screen hidden">
+    <div class="progress-wrap"><div id="progress-bar" class="progress-bar"></div></div>
+    <p id="check-equipment" class="step-label"></p>
+    <h2 id="check-question" class="question"></h2>
+    <p id="check-help" class="help"></p>
+    <div id="check-options" class="options"></div>
+    <div class="check-nav">
+      <button id="check-back" class="link-btn" type="button">← Back</button>
+      <button id="check-book" class="link-btn" type="button">Skip to booking</button>
+    </div>
+  </section>
+
+  <!-- Screen: result -->
+  <section id="screen-result" class="screen hidden">
+    <div id="result-card" class="result-card">
+      <h2 id="result-title"></h2>
+      <p id="result-message"></p>
+      <div id="result-summary" class="summary-box hidden"></div>
+    </div>
+    <button id="result-book" class="primary-btn" type="button">Book Now</button>
+    <button id="result-restart" class="link-btn" type="button">Start over</button>
+  </section>
+
+  <!-- Screen: booking form -->
+  <section id="screen-book" class="screen hidden">
+    <h2>Book a repair</h2>
+    <p class="lede">Takes about a minute. No payment today — cash or check at pickup. Carter will call or text to confirm.</p>
+    <div id="book-summary" class="summary-box hidden"></div>
+    <form id="book-form" novalidate>
+      <label>Your name *
+        <input name="customer_name" autocomplete="name" required maxlength="80">
+      </label>
+      <label>Mobile phone *
+        <input name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="(785) 555-0123">
+      </label>
+      <label>Email <span class="optional">(optional, for your invoice)</span>
+        <input name="email" type="email" autocomplete="email" maxlength="120">
+      </label>
+      <label>Town
+        <input name="town" autocomplete="address-level2" maxlength="60" placeholder="Topeka">
+      </label>
+      <label>Equipment *
+        <select name="equipment_type" id="book-equipment" required></select>
+      </label>
+      <div class="two-col">
+        <label>Brand
+          <input name="brand" maxlength="60" placeholder="Toro, Honda…">
+        </label>
+        <label>Model <span class="optional">(if known)</span>
+          <input name="model" maxlength="60">
+        </label>
+      </div>
+      <label>What's it doing?
+        <textarea name="symptom" rows="3" maxlength="500" placeholder="e.g. Sat all winter, turns over but won't run"></textarea>
+      </label>
+      <fieldset>
+        <legend>Drop-off or pickup?</legend>
+        <div class="choice-row" id="dropoff-choice">
+          <button type="button" data-value="dropoff" class="choice selected">I'll drop it off</button>
+          <button type="button" data-value="pickup" class="choice">Please pick up</button>
+        </div>
+      </fieldset>
+      <label id="address-label" class="hidden">Pickup address *
+        <input name="address" autocomplete="street-address" maxlength="200">
+      </label>
+      <fieldset>
+        <legend>Preferred time</legend>
+        <div class="choice-row" id="window-choice">
+          <button type="button" data-value="Morning" class="choice">Morning</button>
+          <button type="button" data-value="Afternoon" class="choice">Afternoon</button>
+          <button type="button" data-value="Any" class="choice selected">Any</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>How urgent?</legend>
+        <div class="choice-row" id="urgency-choice">
+          <button type="button" data-value="Whenever" class="choice selected">Whenever</button>
+          <button type="button" data-value="This week" class="choice">This week</button>
+          <button type="button" data-value="ASAP" class="choice">ASAP</button>
+        </div>
+      </fieldset>
+      <label>Referred by <span class="optional">(optional)</span>
+        <input name="referred_by" maxlength="80">
+      </label>
+      <label>Anything else?
+        <textarea name="customer_notes" rows="2" maxlength="1000"></textarea>
+      </label>
+      <label class="consent">
+        <input type="checkbox" name="consent" required>
+        <span>Carter can call or text me about this job. *</span>
+      </label>
+      <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <div id="turnstile-box"></div>
+      <p id="book-error" class="error hidden" role="alert"></p>
+      <button id="book-submit" class="primary-btn" type="submit">Request Booking</button>
+      <button id="book-back" class="link-btn" type="button">← Back</button>
+    </form>
+  </section>
+
+  <!-- Screen: confirmation -->
+  <section id="screen-done" class="screen hidden">
+    <div class="done-card">
+      <div class="done-check" aria-hidden="true">✓</div>
+      <h2>Got it!</h2>
+      <p id="done-message"></p>
+      <p class="job-ref">Job <span id="done-job"></span></p>
+      <p>Carter will call or text you to confirm a drop-off time. Cash or check at pickup.</p>
+      <a class="primary-btn as-link" href="tel:+17854140242">Call Carter: (785) 414-0242</a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  Vincent's Fix &amp; Fetch · Topeka, Kansas · <a href="tel:+17854140242">(785) 414-0242</a>
+  <span class="version">v1.0.0</span>
+</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

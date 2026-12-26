@@ -1,0 +1,24 @@
+name = "vincents-fix-and-fetch"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fix-fetch-os"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+# Cloudflare Access (optional hardening): set all three, then
+# DISABLE_PASSWORD_LOGIN = "1". The Worker verifies the Access JWT signature;
+# the plain email header alone is never trusted.
+ADMIN_EMAIL = ""
+CF_ACCESS_TEAM_DOMAIN = ""
+CF_ACCESS_AUD = ""
+DISABLE_PASSWORD_LOGIN = ""
+# Bump to revoke all existing admin sessions.
+SESSION_VERSION = "1"
