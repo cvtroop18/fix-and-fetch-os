@@ -152,8 +152,32 @@ async function sheetsApi(env, path, options = {}) {
   return data;
 }
 
+// Apps Script webhook sync (preferred): a script bound to the one spreadsheet
+// accepts row writes authenticated by a shared secret. No key file needed.
+async function syncViaAppsScript(env, job) {
+  const v = sheetRowValues(job);
+  const res = await fetch(env.APPS_SCRIPT_URL, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ secret: env.APPS_SCRIPT_SECRET, sync_id: job.sync_id, values: v }),
+    redirect: "follow",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(`Apps Script sync failed: ${data.error || res.status}`);
+  await env.DB.prepare("UPDATE jobs SET sheet_row=?, sheet_invoice_number=?, sync_status='synced', sync_error=NULL, synced_at=? WHERE id=?")
+    .bind(data.row, data.invoice_number, nowIso(), job.id).run();
+  return { status: "synced", row: data.row, invoice_number: data.invoice_number };
+}
+
 // Write/update the Jobs-tab row for a job. Idempotent via sync_id in Notes.
 export async function syncJobToSheet(env, job) {
+  if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+    try { return await syncViaAppsScript(env, job); }
+    catch (e) {
+      await env.DB.prepare("UPDATE jobs SET sync_status='failed', sync_error=? WHERE id=?")
+        .bind(String(e.message).slice(0, 300), job.id).run();
+      return { status: "failed", error: String(e.message).slice(0, 300) };
+    }
+  }
   if (!env.GOOGLE_SERVICE_ACCOUNT_JSON || !env.SHEET_ID) {
     await env.DB.prepare("UPDATE jobs SET sync_status='not_configured', sync_error=NULL WHERE id=?").bind(job.id).run();
     return { status: "not_configured" };
@@ -439,7 +463,7 @@ export default {
           const origin = request.headers.get("origin");
           if (origin && new URL(origin).host !== url.host) return err("Cross-site request blocked.", 403);
         }
-        if (path === "/api/admin/health") return json({ ok: true, sheets_configured: Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON && env.SHEET_ID) });
+        if (path === "/api/admin/health") return json({ ok: true, sheets_configured: Boolean((env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) || (env.GOOGLE_SERVICE_ACCOUNT_JSON && env.SHEET_ID)) });
         if (path === "/api/admin/jobs" && request.method === "GET") return handleAdminJobs(request, env, url);
         if (path === "/api/admin/jobs" && request.method === "POST") return handleAdminCreateJob(request, env);
         const m = path.match(/^\/api\/admin\/jobs\/([0-9a-f-]{36})$/);
