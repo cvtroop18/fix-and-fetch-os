@@ -66,6 +66,9 @@ function createInvoiceDoc(job) {
   body.replaceText("Phone #:\\s*_+", "Phone #: " + (job.phone || ""));
   fill("Year/Brand", job.brand);
   body.replaceText("Model #:\\s*_+", "Model #: " + (job.model || ""));
+  // replaceText hits Engine/Deck Model too; blank those back out.
+  body.replaceText("Engine Model #:.*", "Engine Model #: ________________________________");
+  body.replaceText("Deck Model #:.*", "Deck Model #: ________________________________");
   // Line items into the parts table (first table with a Part Name header)
   var tables = body.getTables();
   for (var t = 0; t < tables.length; t++) {
@@ -84,8 +87,8 @@ function createInvoiceDoc(job) {
     }
   }
   var total = "$" + (job.total_cents / 100).toFixed(2);
-  body.replaceText("Total:", "Total: " + total);
   body.replaceText("Grand Total:", "Grand Total: " + total + (job.paid ? "  (PAID — " + job.payment_method + ")" : "  (cash or check)"));
+  body.replaceText("(?<!Grand )Total:", "Total: " + total);
   doc.saveAndClose();
   return { ok: true, url: copy.getUrl(), name: name };
 }

@@ -10,7 +10,7 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "fix-fetch-os"
-database_id = "e3405b1e-c5e4-44a8-be07-d9a8a4d6f2bb"
+database_id = "e3405b1e-8c1e-4d60-8cc3-1a36111a09f0"
 
 [vars]
 # Cloudflare Access (optional hardening): set all three, then
