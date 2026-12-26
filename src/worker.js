@@ -6,7 +6,7 @@
 // Vars: ADMIN_EMAIL (Cloudflare Access allowlist), ALERT_EMAIL, SHEET_ID,
 //   BUSINESS_PHONE, DISABLE_PASSWORD_LOGIN ("1" when Access is enforced)
 
-import { validateBooking, validateLineItems, cleanStr, timingSafeEqual, sheetRowValues, findSyncRow, firstEmptyRow, STATUSES, SERVICE_TYPES, formatMoney } from "./logic.js";
+import { validateBooking, validateLineItems, cleanStr, timingSafeEqual, sheetRowValues, findSyncRow, firstEmptyRow, STATUSES, SERVICE_TYPES, formatMoney, normalizePhone, EQUIPMENT_TYPES } from "./logic.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
@@ -172,6 +172,40 @@ async function syncViaAppsScript(env, job) {
   return { status: "synced", row: data.row, invoice_number: data.invoice_number };
 }
 
+async function appsScriptCall(env, payload) {
+  let res = await fetch(env.APPS_SCRIPT_URL, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ secret: env.APPS_SCRIPT_SECRET, ...payload }),
+    redirect: "manual",
+  });
+  if ([301, 302, 303].includes(res.status) && res.headers.get("location")) {
+    res = await fetch(res.headers.get("location"));
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) throw new Error(`Apps Script failed: ${data.error || res.status}`);
+  return data;
+}
+
+async function createInvoiceDoc(env, job) {
+  const items = JSON.parse(job.line_items_json || "[]");
+  const data = await appsScriptCall(env, {
+    action: "invoice",
+    job: {
+      job_number: job.job_number, invoice_number: job.sheet_invoice_number,
+      customer_name: job.customer_name, phone: job.phone, address: job.address, town: job.town,
+      equipment_type: job.equipment_type, brand: job.brand, model: job.model,
+      work_done: job.work_done, diagnosis: job.diagnosis,
+      line_items: items, total_cents: job.total_cents,
+      paid: Boolean(job.paid), payment_method: job.payment_method,
+      date: new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago" }),
+    },
+  });
+  if (data.url) {
+    await env.DB.prepare("UPDATE jobs SET invoice_doc_url=? WHERE id=?").bind(data.url, job.id).run();
+  }
+  return data;
+}
+
 // Write/update the Jobs-tab row for a job. Idempotent via sync_id in Notes.
 export async function syncJobToSheet(env, job) {
   if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
@@ -296,7 +330,11 @@ async function handleAdminLogin(request, env) {
   if (!(await rateLimit(env, "login:global", 30, 15))) return err("Too many attempts. Wait 15 minutes.", 429);
   const body = await readJson(request);
   if (!env.ADMIN_PASSWORD || !sessionSecretOk(env)) return err("Admin sign-in is not configured yet.", 503);
-  if (!timingSafeEqual(String(body.password || ""), env.ADMIN_PASSWORD)) return err("Wrong password.", 401);
+  if (!timingSafeEqual(String(body.password || ""), env.ADMIN_PASSWORD)) {
+    await audit(env, "login_failed", clientIp(request));
+    return err("Wrong password.", 401);
+  }
+  await audit(env, "login_ok", clientIp(request));
   return json({ ok: true }, 200, { "set-cookie": await makeSessionCookie(env) });
 }
 
@@ -355,9 +393,22 @@ async function handleAdminUpdateJob(request, env, id) {
     if (job.paid && body.paid !== false && body.status !== "paid") return err("Uncheck Paid before changing this job's status.");
     set("status", body.status);
   }
-  for (const field of ["internal_notes", "diagnosis", "work_done", "brand", "model", "town", "address", "preferred_window", "urgency", "referred_by"]) {
+  for (const field of ["internal_notes", "diagnosis", "work_done", "brand", "model", "town", "address", "preferred_window", "urgency", "referred_by", "symptom", "customer_notes", "classification"]) {
     if (body[field] !== undefined) set(field, cleanStr(body[field], 2000) || null);
   }
+  if (body.customer_name !== undefined) {
+    const name = cleanStr(body.customer_name, 120);
+    if (name.length < 2) return err("Customer name is too short.");
+    set("customer_name", name);
+  }
+  if (body.phone !== undefined) {
+    const phone = normalizePhone(body.phone);
+    if (phone.length !== 10) return err("Phone must be 10 digits.");
+    set("phone", phone);
+  }
+  if (body.email !== undefined) set("email", cleanStr(body.email, 200) || null);
+  if (body.equipment_type !== undefined && EQUIPMENT_TYPES.includes(body.equipment_type)) set("equipment_type", body.equipment_type);
+  if (body.sync_hold !== undefined) set("sync_hold", body.sync_hold ? 1 : 0);
   if (body.service_type !== undefined && SERVICE_TYPES.includes(body.service_type)) set("service_type", body.service_type);
   if (body.who_did_it !== undefined) set("who_did_it", body.who_did_it === "Ringo (referral)" ? "Ringo (referral)" : "Carter");
   if (body.referral_fee_cents !== undefined) {
@@ -410,14 +461,25 @@ async function handleAdminUpdateJob(request, env, id) {
   await env.DB.prepare(`UPDATE jobs SET ${sets.join(", ")} WHERE id=?`).bind(...binds).run();
   const updated = await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first();
 
-  const sheetFieldsChanged = ["service_type", "who_did_it", "referral_fee_cents", "brand", "model"]
+  const sheetFieldsChanged = ["service_type", "who_did_it", "referral_fee_cents", "brand", "model", "customer_name"]
     .some((f) => body[f] !== undefined);
   let sync = null;
-  if (updated.invoice_issued_at && (issueInvoice || paidChanged || lineItemsChanged || sheetFieldsChanged || body.sync_now === true)) {
+  const holdReleased = body.sync_hold === false && job.sync_hold;
+  if (updated.invoice_issued_at && !updated.sync_hold &&
+      (issueInvoice || paidChanged || lineItemsChanged || sheetFieldsChanged || holdReleased || body.sync_now === true)) {
     sync = await syncJobToSheet(env, updated);
+  } else if (updated.sync_hold) {
+    sync = { status: "held" };
   }
+  // Auto-fill the Drive invoice document when an invoice is issued (or on demand).
+  let invoiceDoc = null;
+  if ((issueInvoice || body.create_invoice_doc === true) && env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+    invoiceDoc = await createInvoiceDoc(env, await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first())
+      .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
+  }
+  await audit(env, "job_update", `job #${updated.job_number} fields=${Object.keys(body).join(",")}`);
   const final = await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first();
-  return json({ ok: true, job: publicJob(final), sync });
+  return json({ ok: true, job: publicJob(final), sync, invoice_doc: invoiceDoc, sheet_preview: sheetRowValues(final) });
 }
 
 // Idempotent self-migration so a fresh D1 works with zero manual setup.
@@ -446,7 +508,15 @@ let schemaReady = false;
 async function ensureSchema(env) {
   if (schemaReady || !env.DB) return;
   for (const stmt of SCHEMA_STATEMENTS) await env.DB.prepare(stmt).run();
+  for (const alter of [
+    "ALTER TABLE jobs ADD COLUMN sync_hold INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE jobs ADD COLUMN invoice_doc_url TEXT",
+    "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT)",
+  ]) { try { await env.DB.prepare(alter).run(); } catch (_) { /* already applied */ } }
   schemaReady = true;
+}
+async function audit(env, event, detail) {
+  try { await env.DB.prepare("INSERT INTO audit_log (at, event, detail) VALUES (?,?,?)").bind(nowIso(), event, String(detail || "").slice(0, 300)).run(); } catch (_) {}
 }
 
 export default {
@@ -468,6 +538,18 @@ export default {
           if (origin && new URL(origin).host !== url.host) return err("Cross-site request blocked.", 403);
         }
         if (path === "/api/admin/health") return json({ ok: true, sheets_configured: Boolean((env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) || (env.GOOGLE_SERVICE_ACCOUNT_JSON && env.SHEET_ID)) });
+        if (path === "/api/admin/export.csv" && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT * FROM jobs ORDER BY job_number").all()).results;
+          const cols = ["job_number","created_at","status","customer_name","phone","email","town","equipment_type","brand","model","service_type","total_cents","paid","payment_method","sheet_invoice_number","sync_status"];
+          const csvEsc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+          const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => csvEsc(r[c])).join(","))].join("\n");
+          await audit(env, "export_csv", `${rows.length} jobs`);
+          return new Response(csv, { headers: { "content-type": "text/csv", "content-disposition": "attachment; filename=fix-and-fetch-jobs.csv", "cache-control": "no-store" } });
+        }
+        if (path === "/api/admin/audit" && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT * FROM audit_log ORDER BY id DESC LIMIT 100").all()).results;
+          return json({ ok: true, entries: rows });
+        }
         if (path === "/api/admin/jobs" && request.method === "GET") return handleAdminJobs(request, env, url);
         if (path === "/api/admin/jobs" && request.method === "POST") return handleAdminCreateJob(request, env);
         const m = path.match(/^\/api\/admin\/jobs\/([0-9a-f-]{36})$/);

@@ -46,7 +46,15 @@ CREATE TABLE IF NOT EXISTS jobs (
   sync_id TEXT NOT NULL UNIQUE,
   sync_status TEXT NOT NULL DEFAULT 'pending',
   sync_error TEXT,
-  synced_at TEXT
+  synced_at TEXT,
+  sync_hold INTEGER NOT NULL DEFAULT 0,
+  invoice_doc_url TEXT
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  event TEXT NOT NULL,
+  detail TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_jobs_phone ON jobs(phone);

@@ -1,6 +1,9 @@
-// Vincent's Fix & Fetch — cashflow sheet sync webhook.
-// Bound to Master Cashflow Spreadsheet 2027 only. Authenticated by shared secret
-// stored in Script Properties (SYNC_SECRET). Idempotent via sync_id in Notes.
+// Vincent's Fix & Fetch — cashflow sheet sync + invoice doc webhook.
+// Bound to Master Cashflow Spreadsheet 2027. Authenticated by shared secret
+// in Script Properties (SYNC_SECRET). Idempotent via sync_id in Notes.
+var TEMPLATE_ID = "19TSKlx63UMU6eqlLejfksXJDAcBrVGeN1fo1bEOI6H8"; // Small Engine Repair Invoices (Flyers)
+var BUSINESS_FOLDER_ID = "1AtrLHmFSILAqluqAAcYlzLx0bZEHDqaH";
+
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -8,34 +11,85 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents);
     var secret = PropertiesService.getScriptProperties().getProperty("SYNC_SECRET");
     if (!secret || body.secret !== secret) return reply({ ok: false, error: "unauthorized" });
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Jobs");
-    var values = sheet.getRange("B2:K301").getValues();
-    var row = null;
-    for (var i = 0; i < values.length; i++) {
-      if (String(values[i][9] || "").indexOf("sync:" + body.sync_id) !== -1) { row = i + 2; break; }
-    }
-    if (!row) {
-      for (var j = 0; j < 300; j++) {
-        var r = values[j] || [];
-        var occupied = [r[0], r[1], r[3], r[4], r[9]].some(function (c) { return String(c || "").trim() !== ""; });
-        if (!occupied) { row = j + 2; break; }
-      }
-    }
-    if (!row) return reply({ ok: false, error: "Jobs sheet is full (300 rows). Extend formulas." });
-    var v = body.values;
-    sheet.getRange(row, 2, 1, 2).setValues([[v.B, v.C]]);       // B customer, C service
-    sheet.getRange(row, 5, 1, 2).setValues([[v.E, v.F]]);       // E amount, F payment
-    sheet.getRange(row, 9).setValue(v.I);                        // I who did it
-    sheet.getRange(row, 11, 1, 2).setValues([[v.K, v.L]]);      // K notes, L referral fee
-    SpreadsheetApp.flush();
-    var invoice = sheet.getRange(row, 4).getValue();             // D invoice # (formula)
-    return reply({ ok: true, row: row, invoice_number: invoice || row - 1 });
+    if (body.action === "invoice") return reply(createInvoiceDoc(body.job));
+    return reply(syncRow(body));
   } catch (err) {
     return reply({ ok: false, error: String(err) });
   } finally {
     lock.releaseLock();
   }
 }
+
+function syncRow(body) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Jobs");
+  var values = sheet.getRange("B2:K301").getValues();
+  var row = null;
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][9] || "").indexOf("sync:" + body.sync_id) !== -1) { row = i + 2; break; }
+  }
+  if (!row) {
+    for (var j = 0; j < 300; j++) {
+      var r = values[j] || [];
+      var occupied = [r[0], r[1], r[3], r[4], r[9]].some(function (c) { return String(c || "").trim() !== ""; });
+      if (!occupied) { row = j + 2; break; }
+    }
+  }
+  if (!row) return { ok: false, error: "Jobs sheet is full (300 rows). Extend formulas." };
+  var v = body.values;
+  sheet.getRange(row, 2, 1, 2).setValues([[v.B, v.C]]);
+  sheet.getRange(row, 5, 1, 2).setValues([[v.E, v.F]]);
+  sheet.getRange(row, 9).setValue(v.I);
+  sheet.getRange(row, 11, 1, 2).setValues([[v.K, v.L]]);
+  SpreadsheetApp.flush();
+  var invoice = sheet.getRange(row, 4).getValue();
+  return { ok: true, row: row, invoice_number: invoice || row - 1 };
+}
+
+function createInvoiceDoc(job) {
+  var folder = getOrCreateFolder(BUSINESS_FOLDER_ID, "Invoices");
+  var name = "Invoice #" + (job.invoice_number || job.job_number) + " — " + job.customer_name + " (Job #" + job.job_number + ")";
+  var copy = DriveApp.getFileById(TEMPLATE_ID).makeCopy(name, folder);
+  var doc = DocumentApp.openById(copy.getId());
+  var body = doc.getBody();
+  function fill(label, value) {
+    if (value) body.replaceText(label + ":\\s*_+", label + ": " + value);
+  }
+  body.replaceText("Invoice Date\\s*_+", "Invoice Date " + job.date);
+  fill("Name", job.customer_name);
+  fill("Address", [job.address, job.town].filter(Boolean).join(", "));
+  body.replaceText("Phone #:\\s*_+", "Phone #: " + (job.phone || ""));
+  fill("Year/Brand", job.brand);
+  body.replaceText("Model #:\\s*_+", "Model #: " + (job.model || ""));
+  // Line items into the parts table (first table with a Part Name header)
+  var tables = body.getTables();
+  for (var t = 0; t < tables.length; t++) {
+    var table = tables[t];
+    if (table.getNumRows() > 1 && table.getCell(0, 0).getText().indexOf("Part Name") !== -1) {
+      var items = (job.line_items || []).filter(function (i) { return !/labor|shop charge/i.test(i.description); });
+      for (var k = 0; k < items.length && k + 1 < table.getNumRows(); k++) {
+        var it = items[k];
+        var cells = [it.description, job.work_done || "", String(it.qty),
+          "$" + (it.unit_cents / 100).toFixed(2), "$" + (it.line_total_cents / 100).toFixed(2)];
+        for (var c = 0; c < Math.min(cells.length, table.getRow(k + 1).getNumCells()); c++) {
+          table.getCell(k + 1, c).setText(cells[c]);
+        }
+      }
+      break;
+    }
+  }
+  var total = "$" + (job.total_cents / 100).toFixed(2);
+  body.replaceText("Total:", "Total: " + total);
+  body.replaceText("Grand Total:", "Grand Total: " + total + (job.paid ? "  (PAID — " + job.payment_method + ")" : "  (cash or check)"));
+  doc.saveAndClose();
+  return { ok: true, url: copy.getUrl(), name: name };
+}
+
+function getOrCreateFolder(parentId, name) {
+  var parent = DriveApp.getFolderById(parentId);
+  var it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
 function reply(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }

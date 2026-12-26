@@ -84,7 +84,9 @@ async function loadJobs() {
       banner.classList.remove("hidden");
     } else banner.classList.add("hidden");
 
-    const { jobs } = await api(`/api/admin/jobs?status=${encodeURIComponent(currentFilter)}`);
+    const { jobs: allJobs } = await api(`/api/admin/jobs?status=${encodeURIComponent(currentFilter)}`);
+    const q = ($("job-search")?.value || "").toLowerCase().trim();
+    const jobs = q ? allJobs.filter((j) => [j.customer_name, j.phone, j.brand, j.model, j.equipment_type, String(j.job_number)].join(" ").toLowerCase().includes(q)) : allJobs;
     const list = $("job-list");
     list.innerHTML = "";
     $("empty-msg").classList.toggle("hidden", jobs.length > 0);
@@ -107,6 +109,9 @@ async function loadJobs() {
     }
   } catch (err) { /* login screen already shown on 401 */ }
 }
+
+let searchTimer = null;
+$("job-search")?.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadJobs, 250); });
 
 $("new-job-btn").addEventListener("click", async () => {
   const name = prompt("Customer name:");
@@ -180,6 +185,14 @@ function renderDetail(job) {
       <select id="f-service">${SERVICE_TYPES.map((s) => `<option ${job.service_type === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
     </label>
     <div class="two-col">
+      <label>Customer name<input id="f-name" value="${esc(job.customer_name)}"></label>
+      <label>Phone<input id="f-phone" value="${esc(job.phone)}"></label>
+    </div>
+    <div class="two-col">
+      <label>Email<input id="f-email" value="${esc(job.email || "")}"></label>
+      <label>Town<input id="f-town" value="${esc(job.town || "")}"></label>
+    </div>
+    <div class="two-col">
       <label>Brand<input id="f-brand" value="${esc(job.brand || "")}"></label>
       <label>Model<input id="f-model" value="${esc(job.model || "")}"></label>
     </div>
@@ -213,8 +226,15 @@ function renderDetail(job) {
         <button type="button" data-value="cash" class="choice ${job.payment_method !== "check" ? "selected" : ""}">Cash</button>
         <button type="button" data-value="check" class="choice ${job.payment_method === "check" ? "selected" : ""}">Check</button>
       </div>
-      <p class="sync-line ${job.sync_status === "failed" ? "failed" : ""}">${syncText}</p>
+      <p class="sync-line ${job.sync_status === "failed" ? "failed" : ""}">${job.sync_hold ? "⏸ Sheet export on hold — edits won't reach the cashflow sheet until you release it." : syncText}</p>
+      <label class="paid-check"><input type="checkbox" id="sync-hold" ${job.sync_hold ? "checked" : ""}> Hold sheet export</label>
       ${job.invoice_issued_at ? `<button id="retry-sync" class="link-btn" type="button">Re-sync to sheet</button>` : ""}
+      <div class="sheet-preview">
+        <strong>Cashflow sheet row preview</strong>
+        <div>${esc(job.customer_name)} · ${esc(job.service_type)} · ${money(job.paid && job.amount_paid_cents != null ? job.amount_paid_cents : job.total_cents)} · ${job.paid ? (job.payment_method === "check" ? "Check" : "Cash") : "Unpaid"} · ${esc(job.who_did_it)}</div>
+      </div>
+      ${job.invoice_doc_url ? `<p><a href="${esc(job.invoice_doc_url)}" target="_blank" rel="noopener">Open filled invoice doc in Drive</a></p>` : ""}
+      ${job.invoice_issued_at ? `<button id="make-invoice-doc" class="link-btn" type="button">${job.invoice_doc_url ? "Regenerate invoice doc" : "Create filled invoice doc in Drive"}</button>` : ""}
     </div>
   </div>
   <div id="invoice-print-area"></div>`;
@@ -253,6 +273,8 @@ function renderDetail(job) {
     try {
       await patchJob({
         status: $("f-status").value, service_type: $("f-service").value,
+        customer_name: $("f-name").value, phone: $("f-phone").value,
+        email: $("f-email").value, town: $("f-town").value,
         brand: $("f-brand").value, model: $("f-model").value,
         diagnosis: $("f-diagnosis").value, work_done: $("f-work").value,
         internal_notes: $("f-notes").value, who_did_it: $("f-who").value,
@@ -272,6 +294,17 @@ function renderDetail(job) {
   const retryBtn = $("retry-sync");
   if (retryBtn) retryBtn.addEventListener("click", async () => {
     try { await patchJob({ sync_now: true }); } catch (err) { alert(err.message); }
+  });
+  $("sync-hold").addEventListener("change", async (e) => {
+    try { await patchJob({ sync_hold: e.target.checked }); } catch (err) { alert(err.message); }
+  });
+  const docBtn = $("make-invoice-doc");
+  if (docBtn) docBtn.addEventListener("click", async () => {
+    try {
+      const { job: updated } = await api(`/api/admin/jobs/${currentJob.id}`, { method: "PATCH", body: JSON.stringify({ create_invoice_doc: true }) });
+      currentJob = updated; renderDetail(updated);
+      if (!updated.invoice_doc_url) alert("Invoice doc was not created. Check sheet sync setup.");
+    } catch (err) { alert(err.message); }
   });
 
   let payMethod = job.payment_method === "check" ? "check" : "cash";
