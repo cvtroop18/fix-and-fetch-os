@@ -156,11 +156,15 @@ async function sheetsApi(env, path, options = {}) {
 // accepts row writes authenticated by a shared secret. No key file needed.
 async function syncViaAppsScript(env, job) {
   const v = sheetRowValues(job);
-  const res = await fetch(env.APPS_SCRIPT_URL, {
+  let res = await fetch(env.APPS_SCRIPT_URL, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ secret: env.APPS_SCRIPT_SECRET, sync_id: job.sync_id, values: v }),
-    redirect: "follow",
+    redirect: "manual",
   });
+  // Apps Script answers POST with a 302 to a one-time result URL; GET it for JSON.
+  if ([301, 302, 303].includes(res.status) && res.headers.get("location")) {
+    res = await fetch(res.headers.get("location"));
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) throw new Error(`Apps Script sync failed: ${data.error || res.status}`);
   await env.DB.prepare("UPDATE jobs SET sheet_row=?, sheet_invoice_number=?, sync_status='synced', sync_error=NULL, synced_at=? WHERE id=?")
