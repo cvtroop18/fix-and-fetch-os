@@ -22,3 +22,5 @@ CF_ACCESS_AUD = ""
 DISABLE_PASSWORD_LOGIN = ""
 # Bump to revoke all existing admin sessions.
 SESSION_VERSION = "1"
+ALERT_EMAIL = "cvtroop18@gmail.com"
+ALERT_FROM = "onboarding@resend.dev"
