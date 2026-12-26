@@ -41,7 +41,9 @@ export function validateBooking(body) {
   if (b.phone.length !== 10) errors.push("Please enter a 10-digit phone number.");
   if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) errors.push("That email doesn't look right.");
   if (!EQUIPMENT_TYPES.includes(b.equipment_type)) errors.push("Please pick the equipment type.");
-  if (!SERVICE_TYPES.includes(b.service_type)) b.service_type = "Small Engine Repair";
+  if (!SERVICE_TYPES.includes(b.service_type)) {
+    b.service_type = b.equipment_type === "snow_blower" ? "Snow Blower Tune-up / Repair" : "Small Engine Repair";
+  }
   if (b.dropoff_pickup === "pickup" && b.address.length < 8) errors.push("Please enter the pickup address.");
   if (!b.consent) errors.push("Please check the box so Carter can contact you about this job.");
   // Sanitize diagnostic answers: keep only short strings.

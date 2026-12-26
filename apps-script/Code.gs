@@ -36,10 +36,16 @@ function syncRow(body) {
   }
   if (!row) return { ok: false, error: "Jobs sheet is full (300 rows). Extend formulas." };
   var v = body.values;
-  sheet.getRange(row, 2, 1, 2).setValues([[v.B, v.C]]);
-  sheet.getRange(row, 5, 1, 2).setValues([[v.E, v.F]]);
-  sheet.getRange(row, 9).setValue(v.I);
-  sheet.getRange(row, 11, 1, 2).setValues([[v.K, v.L]]);
+  // Plain-text format first: customer text must never evaluate as a formula.
+  sheet.getRange(row, 2, 1, 11).setNumberFormat("@");
+  sheet.getRange(row, 5).setNumberFormat("0.00");
+  sheet.getRange(row, 12).setNumberFormat("0.00");
+  var payment = ["Cash", "Check", "Unpaid"].indexOf(v.F) !== -1 ? v.F : "Unpaid";
+  var who = v.I === "Ringo (referral)" ? v.I : "Carter";
+  sheet.getRange(row, 2, 1, 2).setValues([[String(v.B || ""), String(v.C || "")]]);
+  sheet.getRange(row, 5, 1, 2).setValues([[Number(v.E) || 0, payment]]);
+  sheet.getRange(row, 9).setValue(who);
+  sheet.getRange(row, 11, 1, 2).setValues([[String(v.K || ""), v.L === "" ? "" : Number(v.L) || 0]]);
   SpreadsheetApp.flush();
   var invoice = sheet.getRange(row, 4).getValue();
   return { ok: true, row: row, invoice_number: invoice || row - 1 };

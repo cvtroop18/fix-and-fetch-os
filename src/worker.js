@@ -301,8 +301,8 @@ async function handleBooking(request, env) {
 
   // Duplicate guard: same phone + equipment + symptom within 10 minutes.
   const since = new Date(Date.now() - 10 * 60000).toISOString();
-  const dup = await env.DB.prepare("SELECT job_number FROM jobs WHERE phone=? AND equipment_type=? AND COALESCE(symptom,'')=? AND created_at>? ORDER BY created_at DESC LIMIT 1")
-    .bind(b.phone, b.equipment_type, b.symptom || "", since).first();
+  const dup = await env.DB.prepare("SELECT job_number FROM jobs WHERE phone=? AND equipment_type=? AND COALESCE(symptom,'')=? AND COALESCE(brand,'')=? AND COALESCE(model,'')=? AND created_at>? ORDER BY created_at DESC LIMIT 1")
+    .bind(b.phone, b.equipment_type, b.symptom || "", b.brand || "", b.model || "", since).first();
   if (dup) return json({ ok: true, job_number: dup.job_number, duplicate: true });
 
   const counter = await env.DB.prepare("UPDATE counters SET value = value + 1 WHERE name='job_number' RETURNING value").first();
@@ -351,7 +351,7 @@ async function handleAdminJobs(request, env, url) {
     const order = status === "new" ? "DESC" : "ASC";
     rows = (await env.DB.prepare(`SELECT * FROM jobs WHERE status=? ORDER BY updated_at ${order} LIMIT 500`).bind(status).all()).results;
   } else if (status === "active") {
-    rows = (await env.DB.prepare("SELECT * FROM jobs WHERE status NOT IN ('paid','declined','no_show','archived') ORDER BY updated_at ASC LIMIT 500").all()).results;
+    rows = (await env.DB.prepare("SELECT * FROM jobs WHERE status NOT IN ('paid','declined','no_show','archived') ORDER BY CASE WHEN status='new' THEN 0 ELSE 1 END, updated_at ASC LIMIT 500").all()).results;
   } else if (status === "unpaid") {
     rows = (await env.DB.prepare("SELECT * FROM jobs WHERE paid=0 AND invoice_issued_at IS NOT NULL ORDER BY updated_at ASC LIMIT 500").all()).results;
   } else {

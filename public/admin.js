@@ -84,7 +84,14 @@ async function loadJobs() {
       banner.classList.remove("hidden");
     } else banner.classList.add("hidden");
 
-    const { jobs: allJobs } = await api(`/api/admin/jobs?status=${encodeURIComponent(currentFilter)}`);
+    const { jobs: allJobs, counts } = await api(`/api/admin/jobs?status=${encodeURIComponent(currentFilter)}`);
+    const newBtn = document.querySelector('[data-filter="new"]');
+    if (newBtn && counts) newBtn.textContent = counts.new ? `New (${counts.new})` : "New";
+    const failed = allJobs.filter((j) => j.sync_status === "failed").length;
+    if (failed && banner.classList.contains("hidden")) {
+      banner.textContent = `⚠ ${failed} job(s) failed sheet sync. Open the job and tap Re-sync.`;
+      banner.classList.remove("hidden");
+    }
     const q = ($("job-search")?.value || "").toLowerCase().trim();
     const jobs = q ? allJobs.filter((j) => [j.customer_name, j.phone, j.brand, j.model, j.equipment_type, String(j.job_number)].join(" ").toLowerCase().includes(q)) : allJobs;
     const list = $("job-list");
@@ -148,7 +155,7 @@ async function patchJob(body) {
 function renderDetail(job) {
   const diag = (job.diagnostic || []).map((d) => `<li>${esc(d.question)} — <strong>${esc(d.answer)}</strong></li>`).join("");
   const smsBody = encodeURIComponent(
-    job.status === "ready" || job.invoice_issued_at
+    job.status === "ready" && job.total_cents > 0
       ? `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch. Your ${EQUIPMENT_LABELS[job.equipment_type] || "equipment"} is ready. Total is ${money(job.total_cents)} (cash or check). When works for pickup?`
       : `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch about your ${EQUIPMENT_LABELS[job.equipment_type] || "equipment"} booking (#${job.job_number}). When works for drop-off?`
   );
@@ -222,6 +229,9 @@ function renderDetail(job) {
     </div>
     <div class="paid-box">
       <label class="paid-check"><input type="checkbox" id="paid-check" ${job.paid ? "checked" : ""}> Paid</label>
+      <label>Amount paid $ <span class="optional">(partial payments: enter what you received)</span>
+        <input id="amount-paid" type="number" step="0.01" min="0" value="${job.amount_paid_cents != null ? (job.amount_paid_cents / 100).toFixed(2) : job.total_cents ? (job.total_cents / 100).toFixed(2) : ""}">
+      </label>
       <div class="choice-row" id="pay-method">
         <button type="button" data-value="cash" class="choice ${job.payment_method !== "check" ? "selected" : ""}">Cash</button>
         <button type="button" data-value="check" class="choice ${job.payment_method === "check" ? "selected" : ""}">Check</button>
@@ -319,8 +329,12 @@ function renderDetail(job) {
     });
   });
   $("paid-check").addEventListener("change", async (e) => {
+    const amountPaid = Math.round((Number($("amount-paid").value) || 0) * 100);
+    if (e.target.checked && !confirm(`Mark paid: ${money(amountPaid)} by ${payMethod}? This syncs to the cashflow sheet.`)) {
+      e.target.checked = false; return;
+    }
     try {
-      await patchJob({ paid: e.target.checked, payment_method: payMethod, line_items: collectItems() });
+      await patchJob({ paid: e.target.checked, payment_method: payMethod, amount_paid_cents: amountPaid || undefined, line_items: collectItems() });
     } catch (err) { alert(err.message); e.target.checked = !e.target.checked; }
   });
 }
