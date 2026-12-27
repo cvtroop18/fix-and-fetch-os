@@ -285,7 +285,7 @@ async function sendAlert(env, job) {
 }
 
 // ---------- handlers ----------
-async function handleBooking(request, env) {
+async function handleBooking(request, env, ctx) {
   if (!(await rateLimit(env, `book:${clientIp(request)}`, 10, 60))) return err("Too many requests. Please call instead.", 429);
   const body = await readJson(request);
   if (body.website) return json({ ok: true, job_number: 0 }); // honeypot: silently accept, create nothing
@@ -320,7 +320,7 @@ async function handleBooking(request, env) {
       job.email || null, job.town || null, job.equipment_type, job.brand || null, job.model || null, job.symptom || null,
       job.classification || null, job.diagnostic_json, job.service_type, job.dropoff_pickup, job.address || null,
       job.preferred_window || null, job.urgency || null, job.referred_by || null, job.customer_notes || null, job.sync_id).run();
-  await sendAlert(env, job);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(sendAlert(env, job)); else await sendAlert(env, job);
   return json({ ok: true, job_number: job.job_number });
 }
 
@@ -520,13 +520,13 @@ async function audit(env, event, detail) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     try {
       if (path.startsWith("/api/")) await ensureSchema(env);
       if (path === "/api/health") return json({ ok: true, version: "1.0.0" });
-      if (path === "/api/bookings" && request.method === "POST") return handleBooking(request, env);
+      if (path === "/api/bookings" && request.method === "POST") return handleBooking(request, env, ctx);
       if (path === "/api/admin/login" && request.method === "POST") return handleAdminLogin(request, env);
       if (path === "/api/admin/logout" && request.method === "POST") {
         return json({ ok: true }, 200, { "set-cookie": "ff_admin=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" });
@@ -541,7 +541,11 @@ export default {
         if (path === "/api/admin/export.csv" && request.method === "GET") {
           const rows = (await env.DB.prepare("SELECT * FROM jobs ORDER BY job_number").all()).results;
           const cols = ["job_number","created_at","status","customer_name","phone","email","town","equipment_type","brand","model","service_type","total_cents","paid","payment_method","sheet_invoice_number","sync_status"];
-          const csvEsc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+          const csvEsc = (v) => {
+            const s = String(v ?? "");
+            const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // CSV formula injection guard
+            return `"${safe.replace(/"/g, '""')}"`;
+          };
           const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => csvEsc(r[c])).join(","))].join("\n");
           await audit(env, "export_csv", `${rows.length} jobs`);
           return new Response(csv, { headers: { "content-type": "text/csv", "content-disposition": "attachment; filename=fix-and-fetch-jobs.csv", "cache-control": "no-store" } });

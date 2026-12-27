@@ -10,7 +10,7 @@ function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
     var secret = PropertiesService.getScriptProperties().getProperty("SYNC_SECRET");
-    if (!secret || body.secret !== secret) return reply({ ok: false, error: "unauthorized" });
+    if (!secret || !timingSafeEqual(String(body.secret || ""), secret)) return reply({ ok: false, error: "unauthorized" });
     if (body.action === "invoice") return reply(createInvoiceDoc(body.job));
     return reply(syncRow(body));
   } catch (err) {
@@ -87,8 +87,9 @@ function createInvoiceDoc(job) {
     }
   }
   var total = "$" + (job.total_cents / 100).toFixed(2);
-  body.replaceText("Grand Total:", "Grand Total: " + total + (job.paid ? "  (PAID — " + job.payment_method + ")" : "  (cash or check)"));
-  body.replaceText("(?<!Grand )Total:", "Total: " + total);
+  body.replaceText("Grand Total:", "@@GRAND@@");
+  body.replaceText("Total:", "Total: " + total);
+  body.replaceText("@@GRAND@@", "Grand Total: " + total + (job.paid ? "  (PAID — " + job.payment_method + ")" : "  (cash or check)"));
   doc.saveAndClose();
   return { ok: true, url: copy.getUrl(), name: name };
 }
@@ -99,6 +100,12 @@ function getOrCreateFolder(parentId, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
+function timingSafeEqual(a, b) {
+  var len = Math.max(a.length, b.length);
+  var diff = a.length ^ b.length;
+  for (var i = 0; i < len; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
 function reply(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
