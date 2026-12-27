@@ -116,15 +116,15 @@ async function loadJobs() {
         ${job.total_cents ? " · " + money(job.total_cents) : ""}</div>
         <div class="card-actions">
           <button type="button" class="card-edit">✎ Edit</button>
-          ${job.invoice_issued_at && !job.paid ? '<button type="button" class="card-void">Void invoice</button>' : ""}
+          <button type="button" class="card-void">Void</button>
         </div>`;
       card.addEventListener("click", () => openJob(job.id));
       card.querySelector(".card-edit").addEventListener("click", (e) => { e.stopPropagation(); openJob(job.id); });
       const voidBtn = card.querySelector(".card-void");
       if (voidBtn) voidBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (!confirm(`Void invoice for #${job.job_number} ${job.customer_name}? Sheet row and invoice are cleared completely, Drive doc trashed, job archived.`)) return;
-        try { await api(`/api/admin/jobs/${job.id}`, { method: "PATCH", body: JSON.stringify({ void_invoice: true }) }); toast("Invoice voided"); loadJobs(); }
+        if (!confirm(`Void #${job.job_number} ${job.customer_name}? Sheet row and invoice are cleared completely, Drive doc trashed, job archived.${job.paid ? " This job is marked PAID — voiding removes it from your records." : ""}`)) return;
+        try { await api(`/api/admin/jobs/${job.id}`, { method: "PATCH", body: JSON.stringify({ void_invoice: true }) }); toast("Job voided"); loadJobs(); }
         catch (err) { alert(err.message); }
       });
       list.appendChild(card);

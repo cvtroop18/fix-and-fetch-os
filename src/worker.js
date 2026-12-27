@@ -469,8 +469,8 @@ async function handleAdminUpdateJob(request, env, id) {
     paidChanged = true;
   }
 
-  if (!sets.length) return err("Nothing to update.");
-  set("updated_at", nowIso());
+  if (!sets.length && body.void_invoice !== true && body.add_mileage_trip === undefined && body.mileage_miles === undefined && body.sync_now !== true && body.create_invoice_doc !== true) return err("Nothing to update.");
+  if (!sets.includes("updated_at=?")) set("updated_at", nowIso());
   binds.push(id);
   await env.DB.prepare(`UPDATE jobs SET ${sets.join(", ")} WHERE id=?`).bind(...binds).run();
   const updated = await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first();
@@ -494,8 +494,7 @@ async function handleAdminUpdateJob(request, env, id) {
   }
   let voidResult = null;
   if (body.void_invoice === true) {
-    if (!updated.invoice_issued_at) return err("This job has no issued invoice to void.");
-    if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+    if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET && updated.sheet_row) {
       voidResult = await appsScriptCall(env, { action: "void", sync_id: updated.sync_id, invoice_doc_url: updated.invoice_doc_url })
         .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
       if (!voidResult.ok) return err("Void failed in sheet: " + voidResult.error);
