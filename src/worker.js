@@ -480,9 +480,34 @@ async function handleAdminUpdateJob(request, env, id) {
     invoiceDoc = await createInvoiceDoc(env, await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first())
       .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
   }
+  let voidResult = null;
+  if (body.void_invoice === true) {
+    if (!updated.invoice_issued_at) return err("This job has no issued invoice to void.");
+    if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+      voidResult = await appsScriptCall(env, { action: "void", sync_id: updated.sync_id, invoice_doc_url: updated.invoice_doc_url })
+        .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
+      if (!voidResult.ok) return err("Void failed in sheet: " + voidResult.error);
+    }
+    await env.DB.prepare(`UPDATE jobs SET status='archived', paid=0, payment_method=NULL, paid_at=NULL,
+      amount_paid_cents=NULL, invoice_issued_at=NULL, sheet_row=NULL, sheet_invoice_number=NULL,
+      invoice_doc_url=NULL, sync_status='voided', updated_at=? WHERE id=?`).bind(nowIso(), id).run();
+    await audit(env, "invoice_voided", `job #${updated.job_number}`);
+  }
+  let mileageResult = null;
+  if (body.mileage_miles !== undefined) {
+    const miles = Number(body.mileage_miles);
+    if (!Number.isFinite(miles) || miles < 0 || miles > 10000) return err("Mileage is not valid.");
+    await env.DB.prepare("UPDATE jobs SET mileage_miles=?, updated_at=? WHERE id=?").bind(miles, nowIso(), id).run();
+    if (miles > 0 && env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+      const fresh = await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first();
+      mileageResult = await appsScriptCall(env, { action: "mileage", sync_id: fresh.sync_id, miles,
+        reason: `Invoice #${fresh.sheet_invoice_number || fresh.job_number} · Job #${fresh.job_number} · ${fresh.customer_name}` })
+        .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
+    }
+  }
   await audit(env, "job_update", `job #${updated.job_number} fields=${Object.keys(body).join(",")}`);
   const final = await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first();
-  return json({ ok: true, job: publicJob(final), sync, invoice_doc: invoiceDoc, sheet_preview: sheetRowValues(final) });
+  return json({ ok: true, job: publicJob(final), sync, invoice_doc: invoiceDoc, void: voidResult, mileage: mileageResult, sheet_preview: sheetRowValues(final) });
 }
 
 // Idempotent self-migration so a fresh D1 works with zero manual setup.
@@ -514,6 +539,7 @@ async function ensureSchema(env) {
   for (const alter of [
     "ALTER TABLE jobs ADD COLUMN sync_hold INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE jobs ADD COLUMN invoice_doc_url TEXT",
+    "ALTER TABLE jobs ADD COLUMN mileage_miles REAL",
     "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT)",
   ]) { try { await env.DB.prepare(alter).run(); } catch (_) { /* already applied */ } }
   schemaReady = true;

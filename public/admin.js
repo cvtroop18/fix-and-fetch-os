@@ -245,6 +245,11 @@ function renderDetail(job) {
       </div>
       ${job.invoice_doc_url ? `<p><a href="${esc(job.invoice_doc_url)}" target="_blank" rel="noopener">Open filled invoice doc in Drive</a></p>` : ""}
       ${job.invoice_issued_at ? `<button id="make-invoice-doc" class="link-btn" type="button">${job.invoice_doc_url ? "Regenerate invoice doc" : "Create filled invoice doc in Drive"}</button>` : ""}
+      <label>Mileage for this invoice (miles)
+        <input id="mileage" type="number" step="0.1" min="0" value="${job.mileage_miles != null ? job.mileage_miles : ""}" placeholder="e.g. 12.4">
+      </label>
+      <button id="save-mileage" class="link-btn" type="button">Log mileage to Deductions sheet</button>
+      ${job.invoice_issued_at ? `<button id="void-invoice" class="link-btn danger" type="button">Void invoice (job fell through)</button>` : ""}
     </div>
   </div>
   <div id="invoice-print-area"></div>`;
@@ -311,12 +316,22 @@ function renderDetail(job) {
   const docBtn = $("make-invoice-doc");
   if (docBtn) docBtn.addEventListener("click", async () => {
     try {
-      const { job: updated } = await api(`/api/admin/jobs/${currentJob.id}`, { method: "PATCH", body: JSON.stringify({ create_invoice_doc: true }) });
+      const { job: updated } = await api(`/api/admin/jobs/${currentJob.id}`, { method: "PATCH", body: JSON.stringify({ create_invoice_doc: true, force_invoice_doc: true }) });
       currentJob = updated; renderDetail(updated);
       if (!updated.invoice_doc_url) alert("Invoice doc was not created. Check sheet sync setup.");
     } catch (err) { alert(err.message); }
   });
 
+  $("save-mileage").addEventListener("click", async () => {
+    try { await patchJob({ mileage_miles: Number($("mileage").value) || 0 }); alert("Mileage logged."); }
+    catch (err) { alert(err.message); }
+  });
+  const voidBtn = $("void-invoice");
+  if (voidBtn) voidBtn.addEventListener("click", async () => {
+    if (!confirm("Void this invoice? The cashflow sheet row clears, the Drive invoice doc goes to trash, and the job archives.")) return;
+    try { await patchJob({ void_invoice: true }); showAdmin(); loadJobs(); }
+    catch (err) { alert(err.message); }
+  });
   let payMethod = job.payment_method === "check" ? "check" : "cash";
   $("pay-method").querySelectorAll(".choice").forEach((btn) => {
     btn.addEventListener("click", async () => {

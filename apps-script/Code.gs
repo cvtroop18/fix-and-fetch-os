@@ -14,6 +14,8 @@ function doPost(e) {
   lock.waitLock(20000);
   try {
     if (body.action === "invoice") return reply(createInvoiceDoc(body.job));
+    if (body.action === "void") return reply(voidInvoice(body));
+    if (body.action === "mileage") return reply(logMileage(body));
     return reply(syncRow(body));
   } catch (err) {
     return reply({ ok: false, error: "sync failed" });
@@ -106,6 +108,49 @@ function getOrCreateFolder(parentId, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
+function voidInvoice(body) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Jobs");
+  var values = sheet.getRange("B2:K301").getValues();
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][9] || "").indexOf("sync:" + body.sync_id) !== -1) {
+      var row = i + 2;
+      sheet.getRange(row, 2, 1, 2).clearContent();
+      sheet.getRange(row, 5, 1, 2).clearContent();
+      sheet.getRange(row, 11, 1, 2).clearContent();
+      break;
+    }
+  }
+  if (body.invoice_doc_url) {
+    var m = String(body.invoice_doc_url).match(/\/d\/([a-zA-Z0-9_-]+)/);
+    if (m) { try { DriveApp.getFileById(m[1]).setTrashed(true); } catch (e) {} }
+  }
+  SpreadsheetApp.flush();
+  return { ok: true };
+}
+function logMileage(body) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Deductions");
+  var values = sheet.getRange("B2:F301").getValues();
+  var tag = "sync:" + body.sync_id;
+  for (var i = 0; i < values.length; i++) {
+    if (String(values[i][4] || "").indexOf(tag) !== -1) {
+      sheet.getRange(i + 2, 5).setValue(Number(body.miles) || 0);
+      sheet.getRange(i + 2, 6).setValue(safeText(body.reason) + " · " + tag);
+      SpreadsheetApp.flush();
+      return { ok: true, row: i + 2, updated: true };
+    }
+  }
+  for (var j = 0; j < 300; j++) {
+    var r = values[j] || [];
+    if (!String(r[3] || "").trim() && !String(r[4] || "").trim()) {
+      sheet.getRange(j + 2, 2).setValue("Mileage");
+      sheet.getRange(j + 2, 5).setValue(Number(body.miles) || 0);
+      sheet.getRange(j + 2, 6).setValue(safeText(body.reason) + " · " + tag);
+      SpreadsheetApp.flush();
+      return { ok: true, row: j + 2 };
+    }
+  }
+  return { ok: false, error: "Deductions sheet is full (300 rows)." };
+}
 function timingSafeEqual(a, b) {
   var len = Math.max(a.length, b.length);
   var diff = a.length ^ b.length;
