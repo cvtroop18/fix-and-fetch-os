@@ -21,6 +21,17 @@
 </header>
 
 <main id="app" class="wrap">
+  <nav class="tab-row" aria-label="Site sections">
+    <button id="tab-diagnostic" class="tab selected" type="button">Won't Start? Diagnostic</button>
+    <button id="tab-services" class="tab" type="button">Other Services</button>
+  </nav>
+  <!-- Screen: other services -->
+  <section id="screen-services" class="screen hidden">
+    <h1>Other services</h1>
+    <p class="lede">Pick a job type, tell me the specifications, and book it — I'll call or text to confirm.</p>
+    <div id="service-grid" class="equipment-grid"></div>
+    <div class="trust-row"><span>Topeka &amp; nearby</span><span>Cash or check</span><span>Call/text 785-414-0242</span></div>
+  </section>
   <!-- Screen: equipment picker -->
   <section id="screen-home" class="screen">
     <h1>Won't start?</h1>
@@ -59,7 +70,7 @@
 
   <!-- Screen: booking form -->
   <section id="screen-book" class="screen hidden">
-    <h2>Book a repair</h2>
+    <h2 id="book-title">Book a repair</h2>
     <p class="lede">Takes about a minute. No payment today — cash or check at pickup. Carter will call or text to confirm.</p>
     <div id="book-summary" class="summary-box hidden"></div>
     <form id="book-form" novalidate>

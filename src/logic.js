@@ -1,6 +1,6 @@
 // Pure logic shared by the Worker and Node tests. No platform APIs here.
 
-export const EQUIPMENT_TYPES = ["push_mower", "riding_mower", "snow_blower", "trimmer_blower", "generator"];
+export const EQUIPMENT_TYPES = ["push_mower", "riding_mower", "snow_blower", "trimmer_blower", "generator", "other_service"];
 export const STATUSES = ["new", "confirmed", "checked_in", "diagnosing", "waiting_parts", "waiting_approval", "ready", "invoiced", "paid", "declined", "no_show", "archived"];
 export const SERVICE_TYPES = ["Small Engine Repair", "Snow Blower Tune-up / Repair", "Lawn Mowing", "Snow Removal", "Dog Sitting", "House Check-up", "Yard Cleanup", "Other"];
 

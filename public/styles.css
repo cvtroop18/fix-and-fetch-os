@@ -61,3 +61,7 @@ legend { font-weight: 600; font-size: 17px; padding: 0; }
 .site-footer a { color: var(--navy); }
 .version { display: block; font-size: 12px; margin-top: 4px; opacity: .7; }
 @media (max-width: 420px) { .brand-sub { display: none; } h1 { font-size: 32px; } }
+
+.tab-row { display: flex; gap: 8px; margin: 16px 0 4px; }
+.tab { flex: 1; padding: 14px 8px; font-size: 17px; font-weight: 700; border: 2px solid var(--navy, #16324f); border-radius: 12px; background: transparent; cursor: pointer; }
+.tab.selected { background: var(--navy, #16324f); color: #fff; }

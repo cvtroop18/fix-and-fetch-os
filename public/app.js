@@ -1,7 +1,7 @@
 import { TREES, EQUIPMENT } from "/diagnostic-tree.js";
 
 const $ = (id) => document.getElementById(id);
-const screens = ["home", "check", "result", "book", "done"];
+const screens = ["home", "services", "check", "result", "book", "done"];
 function show(name) {
   for (const s of screens) $("screen-" + s).classList.toggle("hidden", s !== name);
   window.scrollTo(0, 0);
@@ -13,8 +13,42 @@ function esc(s) {
 const state = {
   equipment: null, nodeId: null, history: [], answers: [],
   classification: "", outcome: "", dropoff_pickup: "dropoff",
-  preferred_window: "Any", urgency: "Whenever",
+  preferred_window: "Any", urgency: "Whenever", service_type: "",
 };
+
+// Tabs: diagnostic vs other services
+$("tab-diagnostic").addEventListener("click", () => {
+  $("tab-diagnostic").classList.add("selected"); $("tab-services").classList.remove("selected"); show("home");
+});
+$("tab-services").addEventListener("click", () => {
+  $("tab-services").classList.add("selected"); $("tab-diagnostic").classList.remove("selected"); show("services");
+});
+const SERVICES = [
+  { type: "Lawn Mowing", icon: "🌿", spec: "Yard size, gate width, how often, trimming/edging?" },
+  { type: "Snow Removal", icon: "❄️", spec: "Driveway/walkway size, one-time or every snowfall?" },
+  { type: "Dog Sitting", icon: "🐕", spec: "Dates, dog breed/age, feeding & walk routine?" },
+  { type: "House Check-up", icon: "🏠", spec: "Dates away, mail/plants/pets, anything to watch?" },
+  { type: "Yard Cleanup", icon: "🍂", spec: "Leaves, branches, hauling? Yard size?" },
+  { type: "Other", icon: "🔧", spec: "Describe the job and what you need done." },
+];
+const serviceGrid = $("service-grid");
+for (const svc of SERVICES) {
+  const btn = document.createElement("button");
+  btn.className = "equipment-btn"; btn.type = "button";
+  btn.innerHTML = `<span class="icon" aria-hidden="true">${svc.icon}</span><span>${esc(svc.type)}</span>`;
+  btn.addEventListener("click", () => {
+    state.service_type = svc.type;
+    state.equipment = "other_service";
+    state.answers = []; state.classification = "";
+    const form = $("book-form");
+    form.elements.namedItem("equipment_type").value = "other_service";
+    form.elements.namedItem("symptom").placeholder = svc.spec;
+    form.elements.namedItem("symptom").value = "";
+    $("book-title").textContent = "Book: " + svc.type;
+    show("book");
+  });
+  serviceGrid.appendChild(btn);
+}
 
 // Equipment picker
 const ICONS = { push_mower: "🌱", riding_mower: "🚜", snow_blower: "❄️", trimmer_blower: "🍃", generator: "⚡" };
@@ -28,6 +62,7 @@ EQUIPMENT.forEach((eq, i) => {
   grid.appendChild(btn);
 });
 const bookEquipment = $("book-equipment");
+{ const opt = document.createElement("option"); opt.value = "other_service"; opt.textContent = "Other service"; bookEquipment.appendChild(opt); }
 for (const eq of EQUIPMENT) {
   const opt = document.createElement("option");
   opt.value = eq.id; opt.textContent = eq.label;
@@ -156,7 +191,7 @@ $("book-form").addEventListener("submit", async (e) => {
   const payload = {
     customer_name: data.customer_name, phone: data.phone, email: data.email, town: data.town,
     equipment_type: data.equipment_type, brand: data.brand, model: data.model,
-    symptom: data.symptom, classification: state.classification,
+    symptom: data.symptom, classification: state.classification, service_type: state.service_type || undefined,
     dropoff_pickup: state.dropoff_pickup, address: data.address,
     preferred_window: state.preferred_window, urgency: state.urgency,
     referred_by: data.referred_by, customer_notes: data.customer_notes,
