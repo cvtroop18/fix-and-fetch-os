@@ -47,10 +47,10 @@ function showAdmin() {
 
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const password = new FormData(e.target).get("password");
+  const fd = new FormData(e.target);
   try {
-    await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password }) });
-    showAdmin(); loadJobs();
+    await api("/api/admin/login", { method: "POST", body: JSON.stringify({ password: fd.get("password"), code: fd.get("code") }) });
+    showAdmin(); loadJobs(); checkMfa();
   } catch (err) {
     const box = $("login-error"); box.textContent = err.message; box.classList.remove("hidden");
   }
@@ -383,5 +383,30 @@ function printInvoice(job) {
 // Boot: try loading jobs; 401 shows login.
 loadJobs().then(() => {
   if (!$("login-screen").classList.contains("hidden")) return;
-  showAdmin();
+  showAdmin(); checkMfa();
 }).catch(() => showLogin());
+
+// MFA setup prompt
+async function checkMfa() {
+  try {
+    const res = await fetch("/api/admin/mfa"); const out = await res.json();
+    const box = $("mfa-box");
+    if (!out.ok) return;
+    box.classList.remove("hidden");
+    if (out.enabled) { box.textContent = "🔐 Authenticator MFA is ON for admin sign-in."; return; }
+    box.innerHTML = '🔐 <strong>Turn on authenticator MFA</strong> to protect admin sign-in. <button id="mfa-start" class="link-btn" type="button">Set up</button>';
+    $("mfa-start").addEventListener("click", async () => {
+      const r = await fetch("/api/admin/mfa/setup", { method: "POST" }); const o = await r.json();
+      box.innerHTML = `In your authenticator app add a key manually:<br><strong>${esc(o.secret)}</strong><br>
+        <a href="${esc(o.otpauth)}">Or tap here on this phone</a><br>
+        <label>Enter the 6-digit code <input id="mfa-code" inputmode="numeric"></label>
+        <button id="mfa-confirm" class="link-btn" type="button">Confirm &amp; turn on</button> <span id="mfa-msg"></span>`;
+      $("mfa-confirm").addEventListener("click", async () => {
+        const r2 = await fetch("/api/admin/mfa/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: $("mfa-code").value }) });
+        const o2 = await r2.json();
+        if (!o2.ok) { $("mfa-msg").textContent = o2.error; return; }
+        box.innerHTML = "✅ MFA is ON. Save these one-time recovery codes somewhere safe (screenshot/paper):<br><strong>" + o2.recovery_codes.join(" · ") + "</strong>";
+      });
+    });
+  } catch (_) {}
+}

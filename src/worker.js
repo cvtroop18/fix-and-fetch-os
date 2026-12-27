@@ -334,6 +334,18 @@ async function handleAdminLogin(request, env) {
     await audit(env, "login_failed", clientIp(request));
     return err("Wrong password.", 401);
   }
+  const mfaSecret = await getSetting(env, "mfa_secret");
+  if (mfaSecret) {
+    const code = String(body.code || "").trim();
+    let okCode = await verifyTotp(mfaSecret, code);
+    if (!okCode && code) { // recovery code
+      const hashes = safeParse(await getSetting(env, "mfa_recovery"), []);
+      const h = await sha256Hex(code.toUpperCase());
+      const idx = hashes.indexOf(h);
+      if (idx >= 0) { hashes.splice(idx, 1); await setSetting(env, "mfa_recovery", JSON.stringify(hashes)); okCode = true; }
+    }
+    if (!okCode) { await audit(env, "login_mfa_failed", clientIp(request)); return err("Enter the 6-digit code from your authenticator app.", 401); }
+  }
   await audit(env, "login_ok", clientIp(request));
   return json({ ok: true }, 200, { "set-cookie": await makeSessionCookie(env) });
 }
@@ -575,6 +587,28 @@ export default {
       if (path === "/api/health") return json({ ok: true, version: "1.0.0" });
       if (path === "/api/bookings" && request.method === "POST") return handleBooking(request, env, ctx);
       if (path === "/api/admin/login" && request.method === "POST") return handleAdminLogin(request, env);
+      if (path === "/api/admin/mfa" && request.method === "GET") {
+        if (!(await isAdmin(request, env))) return err("Not signed in.", 401);
+        return json({ ok: true, enabled: !!(await getSetting(env, "mfa_secret")) });
+      }
+      if (path === "/api/admin/mfa/setup" && request.method === "POST") {
+        if (!(await isAdmin(request, env))) return err("Not signed in.", 401);
+        const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+        await setSetting(env, "mfa_pending", secret);
+        return json({ ok: true, secret, otpauth: `otpauth://totp/Vincent's%20Fix%20%26%20Fetch:admin?secret=${secret}&issuer=Vincent's%20Fix%20%26%20Fetch` });
+      }
+      if (path === "/api/admin/mfa/confirm" && request.method === "POST") {
+        if (!(await isAdmin(request, env))) return err("Not signed in.", 401);
+        const body = await readJson(request);
+        const pending = await getSetting(env, "mfa_pending");
+        if (!pending || !(await verifyTotp(pending, body.code))) return err("That code didn't match. Try the current code.", 400);
+        await setSetting(env, "mfa_secret", pending);
+        await setSetting(env, "mfa_pending", "");
+        const recovery = Array.from({ length: 8 }, () => base32Encode(crypto.getRandomValues(new Uint8Array(5))).slice(0, 8));
+        await setSetting(env, "mfa_recovery", JSON.stringify(await Promise.all(recovery.map(sha256Hex))));
+        await audit(env, "mfa_enabled", clientIp(request));
+        return json({ ok: true, recovery_codes: recovery });
+      }
       if (path === "/api/admin/logout" && request.method === "POST") {
         return json({ ok: true }, 200, { "set-cookie": "ff_admin=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" });
       }
@@ -624,3 +658,47 @@ export default {
     }
   },
 };
+
+// --- TOTP MFA (authenticator app), secret stored in D1 settings ---
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(bytes) {
+  let bits = 0, val = 0, out = "";
+  for (const b of bytes) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits > 0) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(s) {
+  let bits = 0, val = 0; const out = [];
+  for (const c of s.replace(/=+$/, "").toUpperCase()) { const i = B32.indexOf(c); if (i < 0) continue; val = (val << 5) | i; bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+  return new Uint8Array(out);
+}
+async function totpCode(secretB32, counter) {
+  const key = await crypto.subtle.importKey("raw", base32Decode(secretB32), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const msg = new DataView(new ArrayBuffer(8)); msg.setBigUint64(0, BigInt(counter));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg.buffer));
+  const off = sig[sig.length - 1] & 15;
+  const bin = ((sig[off] & 127) << 24) | (sig[off + 1] << 16) | (sig[off + 2] << 8) | sig[off + 3];
+  return String(bin % 1000000).padStart(6, "0");
+}
+async function verifyTotp(secretB32, code) {
+  const clean = String(code || "").replace(/\D/g, "");
+  if (clean.length !== 6) return false;
+  const counter = Math.floor(Date.now() / 30000);
+  for (const c of [counter - 1, counter, counter + 1]) {
+    if (timingSafeEqual(await totpCode(secretB32, c), clean)) return true;
+  }
+  return false;
+}
+async function getSetting(env, key) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run();
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key=?").bind(key).first();
+  return row ? row.value : null;
+}
+async function setSetting(env, key, value) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run();
+  await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key, value).run();
+}
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}

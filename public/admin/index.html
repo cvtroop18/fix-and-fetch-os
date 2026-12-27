@@ -26,6 +26,9 @@
       <label>Password
         <input name="password" type="password" autocomplete="current-password" required>
       </label>
+      <label>Authenticator code (if set up)
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code">
+      </label>
       <p id="login-error" class="error hidden" role="alert"></p>
       <button class="primary-btn" type="submit">Sign in</button>
     </form>
@@ -33,6 +36,7 @@
 
   <section id="admin-screen" class="screen hidden">
     <div id="sync-banner" class="banner hidden"></div>
+    <div id="mfa-box" class="banner hidden"></div>
     <div class="filter-row" id="filter-row">
       <button type="button" data-filter="active" class="choice selected">Active</button>
       <button type="button" data-filter="new" class="choice">New</button>
