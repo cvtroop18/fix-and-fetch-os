@@ -114,10 +114,10 @@ function voidInvoice(body) {
   for (var i = 0; i < values.length; i++) {
     if (String(values[i][9] || "").indexOf("sync:" + body.sync_id) !== -1) {
       var row = i + 2;
-      // Preserve invoice number/audit trail: mark VOID, zero amount, never reuse row.
-      sheet.getRange(row, 5, 1, 2).setValues([[0, "Unpaid"]]);
-      var notes = String(values[i][9] || "");
-      sheet.getRange(row, 11).setValue("VOID " + new Date().toISOString().slice(0, 10) + " · " + notes);
+      // Carter Dec 27: clear the row completely; cancellations should not take sheet room.
+      sheet.getRange(row, 2, 1, 2).clearContent();
+      sheet.getRange(row, 5, 1, 2).clearContent();
+      sheet.getRange(row, 11, 1, 2).clearContent();
       break;
     }
   }

@@ -123,7 +123,7 @@ async function loadJobs() {
       const voidBtn = card.querySelector(".card-void");
       if (voidBtn) voidBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        if (!confirm(`Void invoice for #${job.job_number} ${job.customer_name}? Sheet row is marked VOID and zeroed, invoice number preserved, Drive doc trashed, job archived.`)) return;
+        if (!confirm(`Void invoice for #${job.job_number} ${job.customer_name}? Sheet row and invoice are cleared completely, Drive doc trashed, job archived.`)) return;
         try { await api(`/api/admin/jobs/${job.id}`, { method: "PATCH", body: JSON.stringify({ void_invoice: true }) }); toast("Invoice voided"); loadJobs(); }
         catch (err) { alert(err.message); }
       });
