@@ -340,7 +340,7 @@ async function handleAdminLogin(request, env) {
 
 function publicJob(row) {
   if (!row) return null;
-  return { ...row, diagnostic: safeParse(row.diagnostic_json, []), line_items: safeParse(row.line_items_json, []) };
+  return { ...row, diagnostic: safeParse(row.diagnostic_json, []), line_items: safeParse(row.line_items_json, []), mileage_trips: safeParse(row.mileage_trips_json, []) };
 }
 function safeParse(s, fallback) { try { return JSON.parse(s); } catch (_) { return fallback; } }
 
@@ -494,6 +494,23 @@ async function handleAdminUpdateJob(request, env, id) {
     await audit(env, "invoice_voided", `job #${updated.job_number}`);
   }
   let mileageResult = null;
+  if (body.add_mileage_trip !== undefined) {
+    const trip = body.add_mileage_trip || {};
+    const miles = Number(trip.miles);
+    if (!Number.isFinite(miles) || miles <= 0 || miles > 10000) return err("Trip mileage is not valid.");
+    const fresh0 = await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first();
+    const trips = safeParse(fresh0.mileage_trips_json, []);
+    const entry = { id: uuid(), miles, note: cleanStr(trip.note, 120), date: cleanStr(trip.date, 20) || new Date().toISOString().slice(0, 10) };
+    trips.push(entry);
+    const totalMiles = trips.reduce((a, t) => a + t.miles, 0);
+    await env.DB.prepare("UPDATE jobs SET mileage_trips_json=?, mileage_miles=?, updated_at=? WHERE id=?")
+      .bind(JSON.stringify(trips), totalMiles, nowIso(), id).run();
+    if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+      mileageResult = await appsScriptCall(env, { action: "mileage", sync_id: entry.id, miles,
+        reason: `Invoice #${fresh0.sheet_invoice_number || fresh0.job_number} · Job #${fresh0.job_number} · ${fresh0.customer_name}${entry.note ? " · " + entry.note : ""} · ${entry.date}` })
+        .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
+    }
+  }
   if (body.mileage_miles !== undefined) {
     const miles = Number(body.mileage_miles);
     if (!Number.isFinite(miles) || miles < 0 || miles > 10000) return err("Mileage is not valid.");
@@ -540,6 +557,7 @@ async function ensureSchema(env) {
     "ALTER TABLE jobs ADD COLUMN sync_hold INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE jobs ADD COLUMN invoice_doc_url TEXT",
     "ALTER TABLE jobs ADD COLUMN mileage_miles REAL",
+    "ALTER TABLE jobs ADD COLUMN mileage_trips_json TEXT NOT NULL DEFAULT '[]'",
     "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT)",
   ]) { try { await env.DB.prepare(alter).run(); } catch (_) { /* already applied */ } }
   schemaReady = true;

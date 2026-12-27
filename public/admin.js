@@ -245,10 +245,16 @@ function renderDetail(job) {
       </div>
       ${job.invoice_doc_url ? `<p><a href="${esc(job.invoice_doc_url)}" target="_blank" rel="noopener">Open filled invoice doc in Drive</a></p>` : ""}
       ${job.invoice_issued_at ? `<button id="make-invoice-doc" class="link-btn" type="button">${job.invoice_doc_url ? "Regenerate invoice doc" : "Create filled invoice doc in Drive"}</button>` : ""}
-      <label>Mileage for this invoice (miles)
-        <input id="mileage" type="number" step="0.1" min="0" value="${job.mileage_miles != null ? job.mileage_miles : ""}" placeholder="e.g. 12.4">
-      </label>
-      <button id="save-mileage" class="link-btn" type="button">Log mileage to Deductions sheet</button>
+      <div class="mileage-box">
+        <strong>Mileage trips for this invoice</strong>
+        ${(job.mileage_trips || []).length ? `<ul>${job.mileage_trips.map((t) => `<li>${esc(t.date)} — ${t.miles} mi ${esc(t.note || "")}</li>`).join("")}</ul>
+        <div>Total: ${(job.mileage_trips || []).reduce((a, t) => a + t.miles, 0).toFixed(1)} mi</div>` : "<div>No trips logged yet.</div>"}
+        <div class="two-col">
+          <label>Trip miles<input id="mileage" type="number" step="0.1" min="0" placeholder="e.g. 12.4"></label>
+          <label>Trip note<input id="mileage-note" placeholder="pickup, parts run…"></label>
+        </div>
+        <button id="save-mileage" class="link-btn" type="button">+ Log trip to Deductions sheet</button>
+      </div>
       ${job.invoice_issued_at ? `<button id="void-invoice" class="link-btn danger" type="button">Void invoice (job fell through)</button>` : ""}
     </div>
   </div>
@@ -323,7 +329,7 @@ function renderDetail(job) {
   });
 
   $("save-mileage").addEventListener("click", async () => {
-    try { await patchJob({ mileage_miles: Number($("mileage").value) || 0 }); alert("Mileage logged."); }
+    try { await patchJob({ add_mileage_trip: { miles: Number($("mileage").value) || 0, note: $("mileage-note").value } }); }
     catch (err) { alert(err.message); }
   });
   const voidBtn = $("void-invoice");
