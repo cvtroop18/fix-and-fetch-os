@@ -494,7 +494,7 @@ async function handleAdminUpdateJob(request, env, id) {
   }
   let voidResult = null;
   if (body.void_invoice === true) {
-    if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET && updated.sheet_row) {
+    if (env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET && (updated.sheet_row || updated.invoice_issued_at || updated.paid)) {
       voidResult = await appsScriptCall(env, { action: "void", sync_id: updated.sync_id, invoice_doc_url: updated.invoice_doc_url })
         .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
       if (!voidResult.ok) return err("Void failed in sheet: " + voidResult.error);

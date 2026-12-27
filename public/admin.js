@@ -404,12 +404,15 @@ function printInvoice(job) {
 
 // Boot: check existing session (cookie survives refresh), renew it, then load.
 fetch("/api/admin/session").then(async (res) => {
-  if (!res.ok) { showLogin(); return; }
+  if (res.status === 401) { showLogin(); return; }
   showAdmin(); checkMfa(); loadJobs();
-}).catch(() => showLogin());
+}).catch(() => { showAdmin(); loadJobs(); });
 $("refresh-btn")?.addEventListener("click", async () => {
-  const res = await fetch("/api/admin/session").catch(() => null);
-  if (!res || !res.ok) { showLogin(); return; }
+  // Poor connection must not kick Carter out: only an explicit 401 ends the session.
+  let res = await fetch("/api/admin/session").catch(() => null);
+  if (!res) res = await fetch("/api/admin/session").catch(() => null);
+  if (res && res.status === 401) { showLogin(); return; }
+  if (!res) { toast("Connection hiccup — still signed in, try again"); return; }
   await loadJobs(); toast("Refreshed");
 });
 
