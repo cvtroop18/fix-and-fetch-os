@@ -402,11 +402,16 @@ function printInvoice(job) {
   window.print();
 }
 
-// Boot: try loading jobs; 401 shows login.
-loadJobs().then(() => {
-  if (!$("login-screen").classList.contains("hidden")) return;
-  showAdmin(); checkMfa();
+// Boot: check existing session (cookie survives refresh), renew it, then load.
+fetch("/api/admin/session").then(async (res) => {
+  if (!res.ok) { showLogin(); return; }
+  showAdmin(); checkMfa(); loadJobs();
 }).catch(() => showLogin());
+$("refresh-btn")?.addEventListener("click", async () => {
+  const res = await fetch("/api/admin/session").catch(() => null);
+  if (!res || !res.ok) { showLogin(); return; }
+  await loadJobs(); toast("Refreshed");
+});
 
 // MFA setup prompt
 async function checkMfa() {

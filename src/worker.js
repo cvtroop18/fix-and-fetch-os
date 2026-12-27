@@ -63,10 +63,10 @@ function sessionSecretOk(env) {
   return typeof env.SESSION_SECRET === "string" && env.SESSION_SECRET.length >= 16;
 }
 async function makeSessionCookie(env) {
-  const exp = Date.now() + 12 * 3600 * 1000;
+  const exp = Date.now() + 8 * 3600 * 1000;
   const payload = `admin.${env.SESSION_VERSION || "1"}.${exp}`;
   const sig = await hmacHex(env.SESSION_SECRET, payload);
-  return `ff_admin=${payload}.${sig}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=43200`;
+  return `ff_admin=${payload}.${sig}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=28800`;
 }
 
 // Cloudflare Access: verify the signed JWT, never trust the plain email header
@@ -586,6 +586,10 @@ export default {
       if (path === "/api/health") return json({ ok: true, version: "1.0.0" });
       if (path === "/api/bookings" && request.method === "POST") return handleBooking(request, env, ctx);
       if (path === "/api/admin/login" && request.method === "POST") return handleAdminLogin(request, env);
+      if (path === "/api/admin/session" && request.method === "GET") {
+        if (!(await isAdmin(request, env))) return err("Not signed in.", 401);
+        return json({ ok: true }, 200, { "set-cookie": await makeSessionCookie(env) }); // sliding 8h session
+      }
       if (path === "/api/admin/mfa" && request.method === "GET") {
         if (!(await isAdmin(request, env))) return err("Not signed in.", 401);
         return json({ ok: true, enabled: !!(await getSetting(env, "mfa_secret")) });
