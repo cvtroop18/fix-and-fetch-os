@@ -489,7 +489,7 @@ async function handleAdminUpdateJob(request, env, id) {
       if (!voidResult.ok) return err("Void failed in sheet: " + voidResult.error);
     }
     await env.DB.prepare(`UPDATE jobs SET status='archived', paid=0, payment_method=NULL, paid_at=NULL,
-      amount_paid_cents=NULL, invoice_issued_at=NULL, sheet_row=NULL, sheet_invoice_number=NULL,
+      amount_paid_cents=NULL, invoice_issued_at=NULL,
       invoice_doc_url=NULL, sync_status='voided', updated_at=? WHERE id=?`).bind(nowIso(), id).run();
     await audit(env, "invoice_voided", `job #${updated.job_number}`);
   }
