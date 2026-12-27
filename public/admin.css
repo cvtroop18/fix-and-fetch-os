@@ -22,7 +22,7 @@
 .action-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
 .action-btn { flex: 1; min-width: 130px; text-align: center; background: var(--navy); color: #fff; border: none; border-radius: 10px; padding: 15px 10px; font-size: 17px; font-weight: 700; text-decoration: none; cursor: pointer; min-height: 54px; }
 .action-btn.light { background: #e8eef3; color: var(--navy-dark); }
-.line-item { display: grid; grid-template-columns: 1fr 64px 96px 36px; gap: 8px; margin-bottom: 8px; align-items: center; }
+.line-item { display: grid; grid-template-columns: 1fr 64px 96px 76px 36px; gap: 8px; margin-bottom: 8px; align-items: center; }
 .line-item input { margin-top: 0; padding: 12px; font-size: 16px; }
 .line-item .remove { background: none; border: none; font-size: 22px; color: var(--red); cursor: pointer; min-height: 48px; }
 .preset-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
@@ -45,3 +45,12 @@
   body { background: #fff; }
   .wrap { padding: 0; }
 }
+
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1a7f37; color: #fff; padding: 12px 22px; border-radius: 999px; font-weight: 700; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+.job-card { position: relative; cursor: pointer; }
+.card-actions { display: flex; gap: 8px; margin-top: 8px; opacity: 0; transition: opacity .15s; }
+.job-card:hover .card-actions, .job-card:focus-within .card-actions { opacity: 1; }
+@media (hover: none) { .card-actions { opacity: 1; } }
+.card-actions button { padding: 8px 14px; border-radius: 8px; border: 1px solid #999; background: #fff; font-weight: 600; cursor: pointer; }
+.card-actions .card-void { color: #b3261e; border-color: #b3261e; }
+.li-amount { font-weight: 700; min-width: 70px; text-align: right; align-self: center; }

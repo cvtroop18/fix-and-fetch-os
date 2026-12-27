@@ -38,6 +38,10 @@ function showLogin() {
   $("detail-screen").classList.add("hidden");
   $("logout-btn").classList.add("hidden");
 }
+function toast(msg) {
+  const t = $("toast"); t.textContent = "✓ " + msg; t.classList.remove("hidden");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 2600);
+}
 function showAdmin() {
   $("login-screen").classList.add("hidden");
   $("admin-screen").classList.remove("hidden");
@@ -99,9 +103,8 @@ async function loadJobs() {
     $("empty-msg").classList.toggle("hidden", jobs.length > 0);
     for (const job of jobs) {
       const stale = Date.now() - Date.parse(job.updated_at) > 5 * 86400000 && !["paid", "archived"].includes(job.status);
-      const card = document.createElement("button");
+      const card = document.createElement("div");
       card.className = "job-card" + (stale ? " stale" : "");
-      card.type = "button";
       const pillClass = job.paid ? "paid" : job.invoice_issued_at ? "unpaid" : job.status;
       const pillText = job.paid ? "Paid" : job.invoice_issued_at ? "Unpaid" : (STATUS_LABELS[job.status] || job.status);
       card.innerHTML = `
@@ -110,8 +113,20 @@ async function loadJobs() {
         <div class="meta">${esc(EQUIPMENT_LABELS[job.equipment_type] || job.equipment_type)} ${esc([job.brand, job.model].filter(Boolean).join(" "))}
         · ${esc(job.classification || job.symptom || "")}</div>
         <div class="meta">${esc(job.phone)} · ${job.dropoff_pickup === "pickup" ? "Pickup" : "Drop-off"} · ${esc(job.preferred_window || "")} · updated ${daysAgo(job.updated_at)}${stale ? " ⚠ stale" : ""}
-        ${job.total_cents ? " · " + money(job.total_cents) : ""}</div>`;
+        ${job.total_cents ? " · " + money(job.total_cents) : ""}</div>
+        <div class="card-actions">
+          <button type="button" class="card-edit">✎ Edit</button>
+          ${job.invoice_issued_at && !job.paid ? '<button type="button" class="card-void">Void invoice</button>' : ""}
+        </div>`;
       card.addEventListener("click", () => openJob(job.id));
+      card.querySelector(".card-edit").addEventListener("click", (e) => { e.stopPropagation(); openJob(job.id); });
+      const voidBtn = card.querySelector(".card-void");
+      if (voidBtn) voidBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Void invoice for #${job.job_number} ${job.customer_name}? Sheet row is marked VOID and zeroed, invoice number preserved, Drive doc trashed, job archived.`)) return;
+        try { await api(`/api/admin/jobs/${job.id}`, { method: "PATCH", body: JSON.stringify({ void_invoice: true }) }); toast("Invoice voided"); loadJobs(); }
+        catch (err) { alert(err.message); }
+      });
       list.appendChild(card);
     }
   } catch (err) { /* login screen already shown on 401 */ }
@@ -269,6 +284,7 @@ function renderDetail(job) {
       <input class="li-desc" placeholder="Description" value="${esc(item.description)}">
       <input class="li-qty" type="number" step="0.25" min="0" value="${item.qty}" aria-label="Quantity">
       <input class="li-price" type="number" step="0.01" value="${(item.unit_cents / 100).toFixed(2)}" aria-label="Unit price dollars">
+      <span class="li-amount">${money(Math.round(item.qty * item.unit_cents))}</span>
       <button type="button" class="remove" aria-label="Remove line">×</button>`;
     row.querySelector(".remove").addEventListener("click", () => { row.remove(); updateTotal(); });
     row.querySelectorAll("input").forEach((input) => input.addEventListener("input", updateTotal));
@@ -282,6 +298,11 @@ function renderDetail(job) {
     })).filter((i) => i.description);
   }
   function updateTotal() {
+    for (const row of itemsBox.querySelectorAll(".line-item")) {
+      const qty = Number(row.querySelector(".li-qty").value) || 0;
+      const price = Math.round((Number(row.querySelector(".li-price").value) || 0) * 100);
+      row.querySelector(".li-amount").textContent = money(Math.round(qty * price));
+    }
     const total = collectItems().reduce((sum, i) => sum + Math.round(i.qty * i.unit_cents), 0);
     $("invoice-total").textContent = money(total);
   }
@@ -301,14 +322,15 @@ function renderDetail(job) {
         internal_notes: $("f-notes").value, who_did_it: $("f-who").value,
         referral_fee_cents: $("f-referral").value === "" ? null : Math.round(Number($("f-referral").value) * 100),
       });
+      toast("Job details saved");
     } catch (err) { alert(err.message); }
   });
   $("save-invoice").addEventListener("click", async () => {
-    try { await patchJob({ line_items: collectItems() }); } catch (err) { alert(err.message); }
+    try { await patchJob({ line_items: collectItems() }); toast("Invoice saved"); } catch (err) { alert(err.message); }
   });
   const issueBtn = $("issue-invoice");
   if (issueBtn) issueBtn.addEventListener("click", async () => {
-    try { await patchJob({ line_items: collectItems(), issue_invoice: true }); } catch (err) { alert(err.message); }
+    try { await patchJob({ line_items: collectItems(), issue_invoice: true }); toast("Invoice issued"); } catch (err) { alert(err.message); }
   });
   const printBtn = $("print-invoice");
   if (printBtn) printBtn.addEventListener("click", () => printInvoice(currentJob));

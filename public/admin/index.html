@@ -20,6 +20,7 @@
 </header>
 
 <main class="wrap admin-wrap">
+  <div id="toast" class="toast hidden" role="status"></div>
   <section id="login-screen" class="screen">
     <h2>Admin sign-in</h2>
     <form id="login-form">
@@ -42,6 +43,7 @@
       <button type="button" data-filter="new" class="choice">New</button>
       <button type="button" data-filter="ready" class="choice">Ready</button>
       <button type="button" data-filter="unpaid" class="choice">Unpaid</button>
+      <button type="button" data-filter="paid" class="choice">Completed</button>
       <button type="button" data-filter="all" class="choice">All</button>
     </div>
     <label>Search jobs<input id="job-search" type="search" placeholder="Name, phone, equipment, job #"></label>
