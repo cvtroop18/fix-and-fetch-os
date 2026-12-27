@@ -271,7 +271,7 @@ export async function syncJobToSheet(env, job) {
 async function sendAlert(env, job) {
   if (!env.RESEND_API_KEY || !env.ALERT_EMAIL) return;
   try {
-    await fetch("https://api.resend.com/emails", {
+    const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
       body: JSON.stringify({
@@ -281,6 +281,7 @@ async function sendAlert(env, job) {
         text: `New booking request.\n\nJob #${job.job_number}\n${job.customer_name} · ${job.phone}\n${job.equipment_type.replace(/_/g, " ")} ${[job.brand, job.model].filter(Boolean).join(" ")}\nSymptom: ${job.symptom || "(from diagnostic)"}\nClassification: ${job.classification || "n/a"}\n${job.dropoff_pickup} · ${job.preferred_window || ""} · ${job.urgency || ""}\n\nOpen your admin dashboard to confirm.`,
       }),
     });
+    if (!res.ok) await audit(env, "alert_failed", `job #${job.job_number} resend ${res.status}`);
   } catch (_) { /* alert failure never blocks booking */ }
 }
 
@@ -327,7 +328,6 @@ async function handleBooking(request, env, ctx) {
 async function handleAdminLogin(request, env) {
   if (env.DISABLE_PASSWORD_LOGIN === "1") return err("Password login disabled. Use Cloudflare Access.", 403);
   if (!(await rateLimit(env, `login:${clientIp(request)}`, 5, 15))) return err("Too many attempts. Wait 15 minutes.", 429);
-  if (!(await rateLimit(env, "login:global", 30, 15))) return err("Too many attempts. Wait 15 minutes.", 429);
   const body = await readJson(request);
   if (!env.ADMIN_PASSWORD || !sessionSecretOk(env)) return err("Admin sign-in is not configured yet.", 503);
   if (!timingSafeEqual(String(body.password || ""), env.ADMIN_PASSWORD)) {
@@ -442,12 +442,14 @@ async function handleAdminUpdateJob(request, env, id) {
       const method = body.payment_method === "check" ? "check" : "cash";
       const total = lineItemsChanged ? binds[sets.indexOf("total_cents=?")] : job.total_cents;
       if (!total || total <= 0) return err("Add line items with a total before marking paid.");
-      const amountPaid = body.amount_paid_cents != null ? Math.round(Number(body.amount_paid_cents)) : total;
+      const amountPaid = body.amount_paid_cents != null ? Math.round(Number(body.amount_paid_cents)) : (job.amount_paid_cents != null ? job.amount_paid_cents : total);
       if (!Number.isFinite(amountPaid) || amountPaid <= 0 || amountPaid > 10000000) return err("Amount paid is not valid.");
-      set("paid", 1); set("payment_method", method); set("paid_at", nowIso());
+      const fullyPaid = amountPaid >= total;
+      set("paid", fullyPaid ? 1 : 0); set("payment_method", method);
+      set("paid_at", fullyPaid ? nowIso() : null);
       set("amount_paid_cents", amountPaid);
       if (!job.invoice_issued_at && !issueInvoice) { set("invoice_issued_at", nowIso()); issueInvoice = true; }
-      if (!body.status) set("status", "paid");
+      if (!body.status) set("status", fullyPaid ? "paid" : "invoiced");
     } else {
       set("paid", 0); set("payment_method", null); set("paid_at", null); set("amount_paid_cents", null);
       if (!body.status && job.status === "paid") set("status", "invoiced");
@@ -473,7 +475,8 @@ async function handleAdminUpdateJob(request, env, id) {
   }
   // Auto-fill the Drive invoice document when an invoice is issued (or on demand).
   let invoiceDoc = null;
-  if ((issueInvoice || body.create_invoice_doc === true) && env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) {
+  if ((issueInvoice || body.create_invoice_doc === true) && env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET &&
+      !(updated.invoice_doc_url && body.force_invoice_doc !== true)) {
     invoiceDoc = await createInvoiceDoc(env, await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(id).first())
       .catch((e) => ({ ok: false, error: String(e.message).slice(0, 200) }));
   }
@@ -536,6 +539,7 @@ export default {
         if (request.method !== "GET") {
           const origin = request.headers.get("origin");
           if (origin && new URL(origin).host !== url.host) return err("Cross-site request blocked.", 403);
+          if (!origin && request.headers.get("sec-fetch-site") === "cross-site") return err("Cross-site request blocked.", 403);
         }
         if (path === "/api/admin/health") return json({ ok: true, sheets_configured: Boolean((env.APPS_SCRIPT_URL && env.APPS_SCRIPT_SECRET) || (env.GOOGLE_SERVICE_ACCOUNT_JSON && env.SHEET_ID)) });
         if (path === "/api/admin/export.csv" && request.method === "GET") {

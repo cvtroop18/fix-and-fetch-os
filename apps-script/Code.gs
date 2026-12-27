@@ -5,19 +5,25 @@ var TEMPLATE_ID = "19TSKlx63UMU6eqlLejfksXJDAcBrVGeN1fo1bEOI6H8"; // Small Engin
 var BUSINESS_FOLDER_ID = "1AtrLHmFSILAqluqAAcYlzLx0bZEHDqaH";
 
 function doPost(e) {
+  // Authenticate BEFORE locking: unauthenticated calls must not block sync.
+  var body;
+  try { body = JSON.parse(e.postData.contents); } catch (err) { return reply({ ok: false, error: "bad request" }); }
+  var secret = PropertiesService.getScriptProperties().getProperty("SYNC_SECRET");
+  if (!secret || !timingSafeEqual(String(body.secret || ""), secret)) return reply({ ok: false, error: "unauthorized" });
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var body = JSON.parse(e.postData.contents);
-    var secret = PropertiesService.getScriptProperties().getProperty("SYNC_SECRET");
-    if (!secret || !timingSafeEqual(String(body.secret || ""), secret)) return reply({ ok: false, error: "unauthorized" });
     if (body.action === "invoice") return reply(createInvoiceDoc(body.job));
     return reply(syncRow(body));
   } catch (err) {
-    return reply({ ok: false, error: String(err) });
+    return reply({ ok: false, error: "sync failed" });
   } finally {
     lock.releaseLock();
   }
+}
+function safeText(s) {
+  s = String(s || "");
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
 }
 
 function syncRow(body) {
@@ -42,10 +48,10 @@ function syncRow(body) {
   sheet.getRange(row, 12).setNumberFormat("0.00");
   var payment = ["Cash", "Check", "Unpaid"].indexOf(v.F) !== -1 ? v.F : "Unpaid";
   var who = v.I === "Ringo (referral)" ? v.I : "Carter";
-  sheet.getRange(row, 2, 1, 2).setValues([[String(v.B || ""), String(v.C || "")]]);
+  sheet.getRange(row, 2, 1, 2).setValues([[safeText(v.B), safeText(v.C)]]);
   sheet.getRange(row, 5, 1, 2).setValues([[Number(v.E) || 0, payment]]);
   sheet.getRange(row, 9).setValue(who);
-  sheet.getRange(row, 11, 1, 2).setValues([[String(v.K || ""), v.L === "" ? "" : Number(v.L) || 0]]);
+  sheet.getRange(row, 11, 1, 2).setValues([[safeText(v.K), v.L === "" ? "" : Number(v.L) || 0]]);
   SpreadsheetApp.flush();
   var invoice = sheet.getRange(row, 4).getValue();
   return { ok: true, row: row, invoice_number: invoice || row - 1 };

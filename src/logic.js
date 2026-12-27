@@ -92,7 +92,7 @@ export function timingSafeEqual(a, b) {
 // F Payment Method G Expense(auto) H Net(auto) I Who J Referral(auto)
 // K Notes L Referral Fee Input
 export function sheetRowValues(job) {
-  const payment = job.paid ? (job.payment_method === "check" ? "Check" : "Cash") : "Unpaid";
+  const payment = (job.paid || (job.amount_paid_cents || 0) > 0) ? (job.payment_method === "check" ? "Check" : "Cash") : "Unpaid";
   const notesParts = [`App Job #${job.job_number}`, `sync:${job.sync_id}`];
   const equip = [job.brand, job.model].filter(Boolean).join(" ");
   if (equip) notesParts.push(equip);
@@ -101,7 +101,7 @@ export function sheetRowValues(job) {
     B: job.customer_name,
     C: job.service_type || "Small Engine Repair",
     // Cashflow records money received: amount paid once paid, else total due.
-    E: ((job.paid && job.amount_paid_cents != null ? job.amount_paid_cents : job.total_cents) || 0) / 100,
+    E: (((job.paid || (job.amount_paid_cents || 0) > 0) && job.amount_paid_cents != null ? job.amount_paid_cents : job.total_cents) || 0) / 100,
     F: payment,
     I: job.who_did_it === "Ringo (referral)" ? "Ringo (referral)" : "Carter",
     K: notesParts.join(" · "),
