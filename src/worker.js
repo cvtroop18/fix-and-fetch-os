@@ -277,8 +277,10 @@ async function sendAlert(env, job) {
       body: JSON.stringify({
         from: env.ALERT_FROM || "Vincent's Fix & Fetch <onboarding@resend.dev>",
         to: [env.ALERT_EMAIL],
-        subject: `New booking #${job.job_number}: ${job.customer_name} — ${job.equipment_type.replace(/_/g, " ")}`,
-        text: `New booking request.\n\nJob #${job.job_number}\n${job.customer_name} · ${job.phone}\n${job.equipment_type.replace(/_/g, " ")} ${[job.brand, job.model].filter(Boolean).join(" ")}\nSymptom: ${job.symptom || "(from diagnostic)"}\nClassification: ${job.classification || "n/a"}\n${job.dropoff_pickup} · ${job.preferred_window || ""} · ${job.urgency || ""}\n\nOpen your admin dashboard to confirm.`,
+        subject: `New booking #${job.job_number}: ${job.customer_name} — ${job.equipment_type === "other_service" ? job.service_type : job.equipment_type.replace(/_/g, " ")}`,
+        text: job.equipment_type === "other_service"
+          ? `New booking request.\n\nJob #${job.job_number}\n${job.customer_name} · ${job.phone}\nService: ${job.service_type}\nSpecifications: ${job.symptom || ""}\nService address: ${job.address || "(not provided)"}\n${job.preferred_window || ""} · ${job.urgency || ""}\n\nOpen your admin dashboard to confirm.`
+          : `New booking request.\n\nJob #${job.job_number}\n${job.customer_name} · ${job.phone}\n${job.equipment_type.replace(/_/g, " ")} ${[job.brand, job.model].filter(Boolean).join(" ")}\nSymptom: ${job.symptom || "(from diagnostic)"}\nClassification: ${job.classification || "n/a"}\n${job.dropoff_pickup} · ${job.preferred_window || ""} · ${job.urgency || ""}\n\nOpen your admin dashboard to confirm.`,
       }),
     });
     if (!res.ok) await audit(env, "alert_failed", `job #${job.job_number} resend ${res.status}`);
@@ -302,8 +304,8 @@ async function handleBooking(request, env, ctx) {
 
   // Duplicate guard: same phone + equipment + symptom within 10 minutes.
   const since = new Date(Date.now() - 10 * 60000).toISOString();
-  const dup = await env.DB.prepare("SELECT job_number FROM jobs WHERE phone=? AND equipment_type=? AND COALESCE(symptom,'')=? AND COALESCE(brand,'')=? AND COALESCE(model,'')=? AND created_at>? ORDER BY created_at DESC LIMIT 1")
-    .bind(b.phone, b.equipment_type, b.symptom || "", b.brand || "", b.model || "", since).first();
+  const dup = await env.DB.prepare("SELECT job_number FROM jobs WHERE phone=? AND equipment_type=? AND service_type=? AND COALESCE(symptom,'')=? AND COALESCE(brand,'')=? AND COALESCE(model,'')=? AND created_at>? ORDER BY created_at DESC LIMIT 1")
+    .bind(b.phone, b.equipment_type, b.service_type, b.symptom || "", b.brand || "", b.model || "", since).first();
   if (dup) return json({ ok: true, job_number: dup.job_number, duplicate: true });
 
   const counter = await env.DB.prepare("UPDATE counters SET value = value + 1 WHERE name='job_number' RETURNING value").first();

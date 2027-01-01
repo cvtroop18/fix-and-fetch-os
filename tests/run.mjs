@@ -22,6 +22,20 @@ await check("booking validation rejects bad phone / no consent / pickup without 
   assert.equal(validateBooking({ customer_name: "Jane", phone: "7855550123", equipment_type: "push_mower", consent: false }).ok, false);
   assert.equal(validateBooking({ customer_name: "Jane", phone: "7855550123", equipment_type: "push_mower", consent: true, dropoff_pickup: "pickup" }).ok, false);
 });
+await check("other-service booking drops repair-only fields and requires specs/address", () => {
+  const v = validateBooking({
+    customer_name: "Jane Doe", phone: "7855550123", equipment_type: "other_service",
+    service_type: "Yard Cleanup", symptom: "Leaves and branches, average yard",
+    address: "123 Main St", brand: "Toro", model: "22in", classification: "stale_fuel",
+    diagnostic: [{ question: "Fuel?", answer: "Old" }], dropoff_pickup: "pickup", consent: true,
+  });
+  assert.equal(v.ok, true);
+  assert.equal(v.value.brand, ""); assert.equal(v.value.model, "");
+  assert.equal(v.value.classification, ""); assert.deepEqual(v.value.diagnostic, []);
+  assert.equal(v.value.dropoff_pickup, "service");
+  assert.equal(validateBooking({ customer_name: "Jane Doe", phone: "7855550123", equipment_type: "other_service", service_type: "Dog Sitting", consent: true }).ok, false);
+  assert.equal(validateBooking({ customer_name: "Jane Doe", phone: "7855550123", equipment_type: "other_service", service_type: "Small Engine Repair", symptom: "Help", address: "123 Main St", consent: true }).ok, false);
+});
 await check("line items total in cents, discount allowed", () => {
   const v = validateLineItems([
     { description: "Diagnostic", qty: 1, unit_cents: 3000 },
@@ -168,6 +182,22 @@ await check("status=paid via status field rejected; $0 invoice issue rejected", 
   assert.equal((await patch({ issue_invoice: true })).status, 400);
   const d = await (await patch({ sync_now: true })).json();
   assert.equal(d.sync, null); // un-issued job never reserves a sheet row
+});
+
+await check("other-service API booking stores service specs/address, no equipment details", async () => {
+  const r = await post("/api/bookings", {
+    customer_name: "Service Tester", phone: "7855552222", equipment_type: "other_service",
+    service_type: "House Check-up", symptom: "Away Jan 10-14; mail and plants",
+    address: "456 Oak St", brand: "Should Drop", model: "Nope", consent: true,
+  });
+  const d = await r.json(); assert.equal(d.ok, true);
+  const list = await (await call("/api/admin/jobs?status=all", { headers: { cookie } })).json();
+  const job = list.jobs.find((j) => j.job_number === d.job_number);
+  assert.equal(job.service_type, "House Check-up");
+  assert.equal(job.symptom, "Away Jan 10-14; mail and plants");
+  assert.equal(job.address, "456 Oak St");
+  assert.equal(job.brand, null); assert.equal(job.model, null);
+  assert.equal(job.dropoff_pickup, "service");
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures)" : ""}`);

@@ -3,6 +3,7 @@
 export const EQUIPMENT_TYPES = ["push_mower", "riding_mower", "snow_blower", "trimmer_blower", "generator", "other_service"];
 export const STATUSES = ["new", "confirmed", "checked_in", "diagnosing", "waiting_parts", "waiting_approval", "ready", "invoiced", "paid", "declined", "no_show", "archived"];
 export const SERVICE_TYPES = ["Small Engine Repair", "Snow Blower Tune-up / Repair", "Lawn Mowing", "Snow Removal", "Dog Sitting", "House Check-up", "Yard Cleanup", "Other"];
+export const OTHER_SERVICE_TYPES = SERVICE_TYPES.slice(2);
 
 export function cleanStr(v, max = 200) {
   if (typeof v !== "string") return "";
@@ -41,10 +42,21 @@ export function validateBooking(body) {
   if (b.phone.length !== 10) errors.push("Please enter a 10-digit phone number.");
   if (b.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) errors.push("That email doesn't look right.");
   if (!EQUIPMENT_TYPES.includes(b.equipment_type)) errors.push("Please pick the equipment type.");
-  if (!SERVICE_TYPES.includes(b.service_type)) {
-    b.service_type = b.equipment_type === "snow_blower" ? "Snow Blower Tune-up / Repair" : "Small Engine Repair";
+  if (b.equipment_type === "other_service") {
+    // Other Services are not equipment repairs: never retain repair-only fields,
+    // even if a stale form or direct API caller sends them.
+    if (!OTHER_SERVICE_TYPES.includes(b.service_type)) errors.push("Please pick a service type.");
+    b.brand = ""; b.model = ""; b.classification = ""; b.diagnostic = [];
+    b.dropoff_pickup = "service";
+    if (b.symptom.length < 3) errors.push("Please add the job specifications.");
+    if (b.service_type !== "Other" && b.address.length < 8) errors.push("Please enter the service address.");
+  } else {
+    if (!SERVICE_TYPES.includes(b.service_type) || OTHER_SERVICE_TYPES.includes(b.service_type)) {
+      b.service_type = b.equipment_type === "snow_blower" ? "Snow Blower Tune-up / Repair" : "Small Engine Repair";
+    }
+    if (b.dropoff_pickup === "pickup" && b.address.length < 8) errors.push("Please enter the pickup address.");
+    if (b.dropoff_pickup !== "pickup") b.address = "";
   }
-  if (b.dropoff_pickup === "pickup" && b.address.length < 8) errors.push("Please enter the pickup address.");
   if (!b.consent) errors.push("Please check the box so Carter can contact you about this job.");
   // Sanitize diagnostic answers: keep only short strings.
   b.diagnostic = b.diagnostic.map((d) => ({

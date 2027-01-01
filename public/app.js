@@ -13,7 +13,7 @@ function esc(s) {
 const state = {
   equipment: null, nodeId: null, history: [], answers: [],
   classification: "", outcome: "", dropoff_pickup: "dropoff",
-  preferred_window: "Any", urgency: "Whenever", service_type: "",
+  preferred_window: "Any", urgency: "Whenever", service_type: "", booking_mode: "repair",
 };
 
 // Tabs: diagnostic vs other services
@@ -31,20 +31,56 @@ const SERVICES = [
   { type: "Yard Cleanup", icon: "🍂", spec: "Leaves, branches, hauling? Yard size?" },
   { type: "Other", icon: "🔧", spec: "Describe the job and what you need done." },
 ];
+function setBookingForm(mode, svc = null) {
+  const form = $("book-form");
+  const isService = mode === "service";
+  state.booking_mode = mode;
+  $("equipment-label").classList.toggle("hidden", isService);
+  $("brand-model-row").classList.toggle("hidden", isService);
+  $("handoff-fieldset").classList.toggle("hidden", isService);
+  form.elements.namedItem("equipment_type").disabled = isService;
+  form.elements.namedItem("brand").disabled = isService;
+  form.elements.namedItem("model").disabled = isService;
+  const symptom = form.elements.namedItem("symptom");
+  const address = form.elements.namedItem("address");
+  if (isService) {
+    state.service_type = svc.type;
+    state.equipment = "other_service";
+    state.answers = []; state.classification = ""; state.outcome = "";
+    form.elements.namedItem("brand").value = "";
+    form.elements.namedItem("model").value = "";
+    symptom.value = "";
+    symptom.placeholder = svc.spec;
+    symptom.required = true;
+    $("symptom-label").textContent = "Job specifications *";
+    $("address-label").classList.remove("hidden");
+    $("address-label-text").textContent = svc.type === "Other" ? "Service address (if applicable)" : "Service address *";
+    address.required = svc.type !== "Other";
+    $("book-title").textContent = "Book: " + svc.type;
+    $("book-lede").textContent = "Takes about a minute. No payment today — Carter will call or text to confirm the details and price. Cash or check.";
+    $("book-summary").classList.add("hidden");
+  } else {
+    state.service_type = "";
+    if (!EQUIPMENT.some((eq) => eq.id === state.equipment)) state.equipment = "push_mower";
+    $("book-equipment").value = state.equipment;
+    symptom.placeholder = "e.g. Sat all winter, turns over but won't run";
+    symptom.required = false;
+    $("symptom-label").textContent = "What's it doing?";
+    $("address-label-text").textContent = "Pickup address *";
+    address.required = state.dropoff_pickup === "pickup";
+    $("address-label").classList.toggle("hidden", state.dropoff_pickup !== "pickup");
+    $("book-title").textContent = "Book a repair";
+    $("book-lede").textContent = "Takes about a minute. No payment today — cash or check at pickup. Carter will call or text to confirm.";
+  }
+}
+
 const serviceGrid = $("service-grid");
 for (const svc of SERVICES) {
   const btn = document.createElement("button");
   btn.className = "equipment-btn"; btn.type = "button";
   btn.innerHTML = `<span class="icon" aria-hidden="true">${svc.icon}</span><span>${esc(svc.type)}</span>`;
   btn.addEventListener("click", () => {
-    state.service_type = svc.type;
-    state.equipment = "other_service";
-    state.answers = []; state.classification = "";
-    const form = $("book-form");
-    form.elements.namedItem("equipment_type").value = "other_service";
-    form.elements.namedItem("symptom").placeholder = svc.spec;
-    form.elements.namedItem("symptom").value = "";
-    $("book-title").textContent = "Book: " + svc.type;
+    setBookingForm("service", svc);
     show("book");
   });
   serviceGrid.appendChild(btn);
@@ -145,16 +181,16 @@ function showResult(node) {
 }
 // result-book click handler is set per-result in showResult()
 $("result-restart").addEventListener("click", () => show("home"));
-$("skip-to-book").addEventListener("click", () => { state.equipment = state.equipment || "push_mower"; openBooking(); });
+$("skip-to-book").addEventListener("click", () => openBooking());
 
 function openBooking() {
-  if (state.equipment) bookEquipment.value = state.equipment;
+  setBookingForm("repair");
   const summary = $("book-summary");
   summary.innerHTML = summaryHtml();
   summary.classList.toggle("hidden", !state.answers.length);
   show("book");
 }
-$("book-back").addEventListener("click", () => show(state.answers.length ? "result" : "home"));
+$("book-back").addEventListener("click", () => show(state.booking_mode === "service" ? "services" : state.answers.length ? "result" : "home"));
 
 // Choice rows
 function wireChoices(id, key, onChange) {
@@ -168,7 +204,10 @@ function wireChoices(id, key, onChange) {
     });
   });
 }
-wireChoices("dropoff-choice", "dropoff_pickup", (v) => $("address-label").classList.toggle("hidden", v !== "pickup"));
+wireChoices("dropoff-choice", "dropoff_pickup", (v) => {
+  $("address-label").classList.toggle("hidden", v !== "pickup");
+  $("book-form").elements.namedItem("address").required = v === "pickup";
+});
 wireChoices("window-choice", "preferred_window");
 wireChoices("urgency-choice", "urgency");
 
@@ -188,15 +227,18 @@ $("book-form").addEventListener("submit", async (e) => {
   const data = Object.fromEntries(new FormData(form).entries());
   const errorBox = $("book-error");
   errorBox.classList.add("hidden");
+  const isService = state.booking_mode === "service";
   const payload = {
     customer_name: data.customer_name, phone: data.phone, email: data.email, town: data.town,
-    equipment_type: data.equipment_type, brand: data.brand, model: data.model,
-    symptom: data.symptom, classification: state.classification, service_type: state.service_type || undefined,
-    dropoff_pickup: state.dropoff_pickup, address: data.address,
+    equipment_type: isService ? "other_service" : data.equipment_type,
+    brand: isService ? "" : data.brand, model: isService ? "" : data.model,
+    symptom: data.symptom, classification: isService ? "" : state.classification,
+    service_type: isService ? state.service_type : undefined,
+    dropoff_pickup: isService ? "service" : state.dropoff_pickup, address: data.address,
     preferred_window: state.preferred_window, urgency: state.urgency,
     referred_by: data.referred_by, customer_notes: data.customer_notes,
     consent: form.elements.namedItem("consent").checked, website: data.website,
-    diagnostic: state.answers, turnstile_token: turnstileToken,
+    diagnostic: isService ? [] : state.answers, turnstile_token: turnstileToken,
   };
   const submit = $("book-submit");
   submit.disabled = true; submit.textContent = "Sending…";
@@ -206,6 +248,9 @@ $("book-form").addEventListener("submit", async (e) => {
     if (!res.ok || !out.ok) throw new Error(out.error || "Something went wrong. Please call Carter.");
     try { localStorage.removeItem("ff_diag"); } catch (_) {}
     $("done-job").textContent = "#" + out.job_number;
+    $("done-detail").textContent = isService
+      ? "Carter will call or text you to confirm the details. Cash or check."
+      : "Carter will call or text you to confirm a drop-off time. Cash or check at pickup.";
     $("done-message").textContent = out.duplicate
       ? `Thanks, ${String(data.customer_name).split(" ")[0]} — looks like you already sent this one, so Carter has it.`
       : `Thanks, ${String(data.customer_name).split(" ")[0]}. Your booking request is in.`;

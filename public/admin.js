@@ -11,7 +11,8 @@ const STATUS_LABELS = {
   waiting_parts: "Waiting on parts", waiting_approval: "Waiting on approval", ready: "Ready for pickup",
   invoiced: "Invoiced", paid: "Paid", declined: "Declined", no_show: "No-show", archived: "Archived",
 };
-const EQUIPMENT_LABELS = { push_mower: "Push mower", riding_mower: "Riding mower", snow_blower: "Snow blower", trimmer_blower: "Trimmer / blower", generator: "Generator" };
+const EQUIPMENT_LABELS = { push_mower: "Push mower", riding_mower: "Riding mower", snow_blower: "Snow blower", trimmer_blower: "Trimmer / blower", generator: "Generator", other_service: "Other service" };
+const isServiceJob = (job) => job.equipment_type === "other_service";
 const SERVICE_TYPES = ["Small Engine Repair", "Snow Blower Tune-up / Repair", "Lawn Mowing", "Snow Removal", "Dog Sitting", "House Check-up", "Yard Cleanup", "Other"];
 const PRESETS = [
   { description: "Diagnostic", qty: 1, unit_cents: 3000 },
@@ -97,7 +98,7 @@ async function loadJobs() {
       banner.classList.remove("hidden");
     }
     const q = ($("job-search")?.value || "").toLowerCase().trim();
-    const jobs = q ? allJobs.filter((j) => [j.customer_name, j.phone, j.brand, j.model, j.equipment_type, String(j.job_number)].join(" ").toLowerCase().includes(q)) : allJobs;
+    const jobs = q ? allJobs.filter((j) => [j.customer_name, j.phone, j.brand, j.model, j.equipment_type, j.service_type, j.symptom, j.address, String(j.job_number)].join(" ").toLowerCase().includes(q)) : allJobs;
     const list = $("job-list");
     list.innerHTML = "";
     $("empty-msg").classList.toggle("hidden", jobs.length > 0);
@@ -110,9 +111,9 @@ async function loadJobs() {
       card.innerHTML = `
         <div class="top"><span class="name">#${job.job_number} ${esc(job.customer_name)}</span>
         <span class="status-pill ${esc(pillClass)}">${esc(pillText)}</span></div>
-        <div class="meta">${esc(EQUIPMENT_LABELS[job.equipment_type] || job.equipment_type)} ${esc([job.brand, job.model].filter(Boolean).join(" "))}
+        <div class="meta">${isServiceJob(job) ? esc(job.service_type) : `${esc(EQUIPMENT_LABELS[job.equipment_type] || job.equipment_type)} ${esc([job.brand, job.model].filter(Boolean).join(" "))}`}
         · ${esc(job.classification || job.symptom || "")}</div>
-        <div class="meta">${esc(job.phone)} · ${job.dropoff_pickup === "pickup" ? "Pickup" : "Drop-off"} · ${esc(job.preferred_window || "")} · updated ${daysAgo(job.updated_at)}${stale ? " ⚠ stale" : ""}
+        <div class="meta">${esc(job.phone)} · ${isServiceJob(job) ? esc(job.address || "Service address not provided") : job.dropoff_pickup === "pickup" ? "Pickup" : "Drop-off"} · ${esc(job.preferred_window || "")} · updated ${daysAgo(job.updated_at)}${stale ? " ⚠ stale" : ""}
         ${job.total_cents ? " · " + money(job.total_cents) : ""}</div>
         <div class="card-actions">
           <button type="button" class="card-edit">✎ Edit</button>
@@ -170,9 +171,11 @@ async function patchJob(body) {
 function renderDetail(job) {
   const diag = (job.diagnostic || []).map((d) => `<li>${esc(d.question)} — <strong>${esc(d.answer)}</strong></li>`).join("");
   const smsBody = encodeURIComponent(
-    job.status === "ready" && job.total_cents > 0
-      ? `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch. Your ${EQUIPMENT_LABELS[job.equipment_type] || "equipment"} is ready. Total is ${money(job.total_cents)} (cash or check). When works for pickup?`
-      : `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch about your ${EQUIPMENT_LABELS[job.equipment_type] || "equipment"} booking (#${job.job_number}). When works for drop-off?`
+    isServiceJob(job)
+      ? `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch about your ${job.service_type} booking (#${job.job_number}). Can we confirm the details and timing?`
+      : job.status === "ready" && job.total_cents > 0
+        ? `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch. Your ${EQUIPMENT_LABELS[job.equipment_type] || "equipment"} is ready. Total is ${money(job.total_cents)} (cash or check). When works for pickup?`
+        : `Hi ${job.customer_name.split(" ")[0]}, this is Carter with Vincent's Fix & Fetch about your ${EQUIPMENT_LABELS[job.equipment_type] || "equipment"} booking (#${job.job_number}). When works for drop-off?`
   );
   const syncText = job.sync_status === "synced"
     ? `✓ Synced to Master Cashflow sheet (row ${job.sheet_row}, Invoice #${job.sheet_invoice_number})`
@@ -188,10 +191,14 @@ function renderDetail(job) {
       <dt>Phone</dt><dd>${esc(job.phone)}</dd>
       ${job.email ? `<dt>Email</dt><dd>${esc(job.email)}</dd>` : ""}
       ${job.town ? `<dt>Town</dt><dd>${esc(job.town)}</dd>` : ""}
-      <dt>Equipment</dt><dd>${esc(EQUIPMENT_LABELS[job.equipment_type] || job.equipment_type)} ${esc([job.brand, job.model].filter(Boolean).join(" "))}</dd>
+      ${isServiceJob(job)
+        ? `<dt>Service</dt><dd>${esc(job.service_type)}</dd>
+      ${job.symptom ? `<dt>Specifications</dt><dd>${esc(job.symptom)}</dd>` : ""}
+      <dt>Service address</dt><dd>${esc(job.address || "Not provided")} · ${esc(job.preferred_window || "")} · ${esc(job.urgency || "")}</dd>`
+        : `<dt>Equipment</dt><dd>${esc(EQUIPMENT_LABELS[job.equipment_type] || job.equipment_type)} ${esc([job.brand, job.model].filter(Boolean).join(" "))}</dd>
       ${job.symptom ? `<dt>Symptom</dt><dd>${esc(job.symptom)}</dd>` : ""}
       ${job.classification ? `<dt>Classification</dt><dd>${esc(job.classification)}</dd>` : ""}
-      <dt>Handoff</dt><dd>${job.dropoff_pickup === "pickup" ? "Pickup" : "Drop-off"} ${esc(job.address || "")} · ${esc(job.preferred_window || "")} · ${esc(job.urgency || "")}</dd>
+      <dt>Handoff</dt><dd>${job.dropoff_pickup === "pickup" ? "Pickup" : "Drop-off"} ${esc(job.address || "")} · ${esc(job.preferred_window || "")} · ${esc(job.urgency || "")}</dd>`}
       ${job.referred_by ? `<dt>Referred by</dt><dd>${esc(job.referred_by)}</dd>` : ""}
       ${job.customer_notes ? `<dt>Notes</dt><dd>${esc(job.customer_notes)}</dd>` : ""}
     </dl>
@@ -214,10 +221,10 @@ function renderDetail(job) {
       <label>Email<input id="f-email" value="${esc(job.email || "")}"></label>
       <label>Town<input id="f-town" value="${esc(job.town || "")}"></label>
     </div>
-    <div class="two-col">
+    ${isServiceJob(job) ? "" : `<div class="two-col">
       <label>Brand<input id="f-brand" value="${esc(job.brand || "")}"></label>
       <label>Model<input id="f-model" value="${esc(job.model || "")}"></label>
-    </div>
+    </div>`}
     <label>Diagnosis<textarea id="f-diagnosis" rows="2">${esc(job.diagnosis || "")}</textarea></label>
     <label>Work done<textarea id="f-work" rows="2">${esc(job.work_done || "")}</textarea></label>
     <label>Internal notes<textarea id="f-notes" rows="2">${esc(job.internal_notes || "")}</textarea></label>
@@ -317,7 +324,7 @@ function renderDetail(job) {
         status: $("f-status").value, service_type: $("f-service").value,
         customer_name: $("f-name").value, phone: $("f-phone").value,
         email: $("f-email").value, town: $("f-town").value,
-        brand: $("f-brand").value, model: $("f-model").value,
+        brand: $("f-brand")?.value || "", model: $("f-model")?.value || "",
         diagnosis: $("f-diagnosis").value, work_done: $("f-work").value,
         internal_notes: $("f-notes").value, who_did_it: $("f-who").value,
         referral_fee_cents: $("f-referral").value === "" ? null : Math.round(Number($("f-referral").value) * 100),

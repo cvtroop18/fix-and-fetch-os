@@ -71,7 +71,7 @@
   <!-- Screen: booking form -->
   <section id="screen-book" class="screen hidden">
     <h2 id="book-title">Book a repair</h2>
-    <p class="lede">Takes about a minute. No payment today — cash or check at pickup. Carter will call or text to confirm.</p>
+    <p class="lede" id="book-lede">Takes about a minute. No payment today — cash or check at pickup. Carter will call or text to confirm.</p>
     <div id="book-summary" class="summary-box hidden"></div>
     <form id="book-form" novalidate>
       <label>Your name *
@@ -86,10 +86,10 @@
       <label>Town
         <input name="town" autocomplete="address-level2" maxlength="60" placeholder="Topeka">
       </label>
-      <label>Equipment *
+      <label id="equipment-label">Equipment *
         <select name="equipment_type" id="book-equipment" required></select>
       </label>
-      <div class="two-col">
+      <div class="two-col" id="brand-model-row">
         <label>Brand
           <input name="brand" maxlength="60" placeholder="Toro, Honda…">
         </label>
@@ -97,17 +97,17 @@
           <input name="model" maxlength="60">
         </label>
       </div>
-      <label>What's it doing?
+      <label><span id="symptom-label">What's it doing?</span>
         <textarea name="symptom" rows="3" maxlength="500" placeholder="e.g. Sat all winter, turns over but won't run"></textarea>
       </label>
-      <fieldset>
+      <fieldset id="handoff-fieldset">
         <legend>Drop-off or pickup?</legend>
         <div class="choice-row" id="dropoff-choice">
           <button type="button" data-value="dropoff" class="choice selected">I'll drop it off</button>
           <button type="button" data-value="pickup" class="choice">Please pick up</button>
         </div>
       </fieldset>
-      <label id="address-label" class="hidden">Pickup address *
+      <label id="address-label" class="hidden"><span id="address-label-text">Pickup address *</span>
         <input name="address" autocomplete="street-address" maxlength="200">
       </label>
       <fieldset>
@@ -151,7 +151,7 @@
       <h2>Got it!</h2>
       <p id="done-message"></p>
       <p class="job-ref">Job <span id="done-job"></span></p>
-      <p>Carter will call or text you to confirm a drop-off time. Cash or check at pickup.</p>
+      <p id="done-detail">Carter will call or text you to confirm a drop-off time. Cash or check at pickup.</p>
       <a class="primary-btn as-link" href="tel:+17854140242">Call Carter: (785) 414-0242</a>
     </div>
   </section>
