@@ -23,6 +23,8 @@ h2 { font-size: 26px; margin: 6px 0 10px; color: var(--navy-dark); }
 .equipment-btn .icon { font-size: 34px; line-height: 1; }
 .equipment-btn.wide { grid-column: 1 / -1; min-height: 76px; flex-direction: row; }
 .link-btn { background: none; border: none; color: var(--navy); font-size: 17px; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 14px 6px; min-height: 48px; }
+.back-btn { display: inline-flex; align-items: center; min-height: 44px; margin: 4px 0 8px; padding: 8px 14px; border: 2px solid var(--navy); border-radius: 999px; background: #fff; color: var(--navy); font-size: 16px; font-weight: 700; cursor: pointer; }
+.back-btn:active { transform: translateY(1px); }
 .trust-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
 .trust-row span { background: #e8eef3; color: var(--navy-dark); border-radius: 999px; padding: 7px 13px; font-size: 15px; font-weight: 600; }
 .progress-wrap { background: var(--border); border-radius: 999px; height: 10px; overflow: hidden; margin-bottom: 8px; }

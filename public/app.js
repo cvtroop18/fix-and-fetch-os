@@ -57,6 +57,8 @@ function setBookingForm(mode, svc = null) {
     $("address-label-text").textContent = svc.type === "Other" ? "Service address (if applicable)" : "Service address *";
     address.required = svc.type !== "Other";
     $("book-title").textContent = "Book: " + svc.type;
+    $("book-back-top").textContent = "← Return to Other Services";
+    $("book-back").textContent = "← Return to Other Services";
     $("book-lede").textContent = "Takes about a minute. No payment today — Carter will call or text to confirm the details and price. Cash or check.";
     $("book-summary").classList.add("hidden");
   } else {
@@ -70,6 +72,9 @@ function setBookingForm(mode, svc = null) {
     address.required = state.dropoff_pickup === "pickup";
     $("address-label").classList.toggle("hidden", state.dropoff_pickup !== "pickup");
     $("book-title").textContent = "Book a repair";
+    const backLabel = state.answers.length ? "← Back to diagnostic result" : "← Return to diagnostic";
+    $("book-back-top").textContent = backLabel;
+    $("book-back").textContent = backLabel;
     $("book-lede").textContent = "Takes about a minute. No payment today — cash or check at pickup. Carter will call or text to confirm.";
   }
 }
@@ -190,7 +195,11 @@ function openBooking() {
   summary.classList.toggle("hidden", !state.answers.length);
   show("book");
 }
-$("book-back").addEventListener("click", () => show(state.booking_mode === "service" ? "services" : state.answers.length ? "result" : "home"));
+function goBackFromBooking() {
+  show(state.booking_mode === "service" ? "services" : state.answers.length ? "result" : "home");
+}
+$("book-back").addEventListener("click", goBackFromBooking);
+$("book-back-top").addEventListener("click", goBackFromBooking);
 
 // Choice rows
 function wireChoices(id, key, onChange) {
